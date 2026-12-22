@@ -1,6 +1,7 @@
 package com.pocketnoc
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.ui.PocketNocApp
+import com.pocketnoc.ui.syncSavedAppLanguage
+import com.pocketnoc.ui.wrapLanguageContext
 import com.pocketnoc.worker.MonitorWorker
 
 class MainActivity : ComponentActivity() {
@@ -19,8 +22,13 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(wrapLanguageContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        syncSavedAppLanguage(this)
         enableEdgeToEdge()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

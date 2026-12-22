@@ -7,13 +7,23 @@
     <string name="tab_settings">Ajustes</string>
 
     <string name="status_active">Activos</string>
+    <string name="status_up">En línea</string>
     <string name="status_down">Caído</string>
     <string name="status_downs">Caídos</string>
+    <string name="status_checking">Verificando</string>
+    <string name="status_unknown">Sin datos</string>
     <string name="status_latency">Latencia</string>
+    <string name="filter_all">Todos</string>
+
     <string name="action_verify">Verificar</string>
     <string name="action_scanning">Escaneando...</string>
     <string name="action_check_now">Probar ahora</string>
     <string name="action_copy_report">Copiar reporte</string>
+    <string name="action_export">Exportar</string>
+    <string name="action_import">Importar</string>
+    <string name="action_export_csv">Exportar CSV</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
 
     <string name="profiles_title">Perfiles de red</string>
     <string name="profile_default_home">Casa / LAN</string>
@@ -24,7 +34,22 @@
     <string name="alert_recovered">Recuperado (%1$d ms)</string>
 
     <string name="language_label">Idioma</string>
-    <string name="language_system">Predeterminado del sistema</string>
+    <string name="language_subtitle">Inglés por defecto. Cámbialo cuando quieras.</string>
+    <string name="language_system">Sistema</string>
     <string name="language_en">Inglés</string>
     <string name="language_es">Español</string>
+
+    <string name="about_title">Aplicación</string>
+    <string name="app_version_label">Versión instalada</string>
+
+    <string name="import_nodes_title">Importar nodos (JSON)</string>
+    <string name="import_json_hint">Pega el JSON aquí</string>
+    <string name="import_invalid_json">Formato JSON inválido</string>
+    <string name="import_success_count">%1$d nodos importados</string>
+
+    <string name="severity_ok">Óptimo</string>
+    <string name="severity_warning">Latencia alta</string>
+    <string name="severity_critical">Crítico</string>
+    <string name="templates_title">Plantillas rápidas</string>
+    <string name="thresholds_title">Umbrales de latencia (ms)</string>
 </resources>

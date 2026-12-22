@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,11 +49,11 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private enum class NavTab(val label: String, val icon: ImageVector) {
-    MONITOR("Monitor", Icons.Outlined.ShowChart),
-    HISTORY("Historial", Icons.Outlined.History),
-    ALERTS("Alertas", Icons.Outlined.Notifications),
-    SETTINGS("Ajustes", Icons.Outlined.Settings)
+private enum class NavTab(val labelRes: Int, val icon: ImageVector) {
+    MONITOR(R.string.tab_monitor, Icons.Outlined.ShowChart),
+    HISTORY(R.string.tab_history, Icons.Outlined.History),
+    ALERTS(R.string.tab_alerts, Icons.Outlined.Notifications),
+    SETTINGS(R.string.tab_settings, Icons.Outlined.Settings)
 }
 
 @Composable
@@ -216,13 +217,13 @@ fun PocketNocApp(storage: NocStorage) {
                             ) {
                                 Icon(
                                     imageVector = tab.icon,
-                                    contentDescription = tab.label,
+                                    contentDescription = stringResource(tab.labelRes),
                                     tint = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = tab.label,
+                                    text = stringResource(tab.labelRes),
                                     color = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal

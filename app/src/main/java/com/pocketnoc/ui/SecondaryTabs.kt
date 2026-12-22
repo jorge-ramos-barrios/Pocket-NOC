@@ -16,6 +16,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,12 +25,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.model.AppLanguage
+import com.pocketnoc.R
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.AppSettings
 import com.pocketnoc.model.Endpoint
@@ -278,7 +284,10 @@ fun SettingsTab(
     onUpdateSettings: (AppSettings) -> Unit,
     onImportEndpoints: (List<Endpoint>) -> Unit
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var selectedLanguage by remember { mutableStateOf(getSavedAppLanguage(context)) }
+    val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
@@ -290,11 +299,65 @@ fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Ajustes",
+            text = stringResource(R.string.tab_settings),
             color = NocColors.TextPrimary,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = NocColors.SurfaceDark,
+            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = NocColors.NeonPurpleLight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.language_label),
+                        color = NocColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.language_subtitle),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(AppLanguage.EN, AppLanguage.ES, AppLanguage.SYSTEM).forEach { lang ->
+                        val label = when (lang) {
+                            AppLanguage.EN -> stringResource(R.string.language_en)
+                            AppLanguage.ES -> stringResource(R.string.language_es)
+                            AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+                        }
+                        FilterChip(
+                            selected = selectedLanguage == lang,
+                            onClick = {
+                                selectedLanguage = lang
+                                applyAppLanguage(context, lang)
+                            },
+                            label = { Text(label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonPurple.copy(alpha = 0.25f),
+                                selectedLabelColor = NocColors.NeonPurpleLight,
+                                labelColor = NocColors.TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -459,7 +522,7 @@ fun SettingsTab(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Exportar", color = NocColors.NeonPurpleLight, fontSize = 13.sp)
+                        Text(stringResource(R.string.action_export), color = NocColors.NeonPurpleLight, fontSize = 13.sp)
                     }
 
                     Button(
@@ -475,7 +538,7 @@ fun SettingsTab(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Importar", color = Color.White, fontSize = 13.sp)
+                        Text(stringResource(R.string.action_import), color = Color.White, fontSize = 13.sp)
                     }
                 }
 
@@ -485,6 +548,39 @@ fun SettingsTab(
                         text = statusMessage!!,
                         color = NocColors.NeonGreen,
                         fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = NocColors.SurfaceDark,
+            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = NocColors.NeonBlue,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = stringResource(R.string.about_title),
+                        color = NocColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${stringResource(R.string.app_version_label)}: $appVersion",
+                        color = NocColors.TextSecondary,
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -503,7 +599,7 @@ fun SettingsTab(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Importar nodos (JSON)",
+                        text = stringResource(R.string.import_nodes_title),
                         color = NocColors.TextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
@@ -515,7 +611,7 @@ fun SettingsTab(
                             jsonInput = it
                             errorText = null
                         },
-                        label = { Text("Pega el JSON aquí") },
+                        label = { Text(stringResource(R.string.import_json_hint)) },
                         minLines = 4,
                         maxLines = 6,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -536,7 +632,7 @@ fun SettingsTab(
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { showImportDialog = false }) {
-                            Text("Cancelar", color = NocColors.TextSecondary)
+                            Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -544,15 +640,15 @@ fun SettingsTab(
                                 val parsed = storage.importConfigJson(jsonInput)
                                 if (parsed != null) {
                                     onImportEndpoints(parsed)
-                                    statusMessage = "${parsed.size} nodos importados"
+                                    statusMessage = context.getString(R.string.import_success_count, parsed.size)
                                     showImportDialog = false
                                 } else {
-                                    errorText = "Formato JSON inválido"
+                                    errorText = context.getString(R.string.import_invalid_json)
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple)
                         ) {
-                            Text("Importar", color = Color.White)
+                            Text(stringResource(R.string.action_import), color = Color.White)
                         }
                     }
                 }
