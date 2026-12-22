@@ -1,0 +1,5 @@
+
+app/keystore/
+dist/
+*.jks
+*.b64

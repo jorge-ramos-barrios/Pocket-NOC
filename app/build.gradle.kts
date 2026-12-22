@@ -16,6 +16,23 @@ android {
         versionName = "1.0"
     }
 
+    val ksFile = file(System.getenv("POCKET_NOC_KEYSTORE_PATH") ?: "keystore/pocket-noc.jks")
+    if (ksFile.exists()) {
+        signingConfigs {
+            create("pocketNoc") {
+                storeFile = ksFile
+                storePassword = System.getenv("POCKET_NOC_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("POCKET_NOC_KEY_ALIAS") ?: "pocket_noc"
+                keyPassword = System.getenv("POCKET_NOC_KEY_PASSWORD") ?: ""
+            }
+        }
+        buildTypes {
+            getByName("debug") {
+                signingConfig = signingConfigs.getByName("pocketNoc")
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
     }

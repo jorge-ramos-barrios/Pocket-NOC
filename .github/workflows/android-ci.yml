@@ -24,11 +24,41 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
+      - name: Decode persistent keystore
+        env:
+          KS_B64: ${{ secrets.POCKET_NOC_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            mkdir -p app/keystore
+            echo "$KS_B64" | tr -d '\r\n ' | base64 -d > app/keystore/pocket-noc.jks
+            ls -lh app/keystore/pocket-noc.jks
+          else
+            echo "POCKET_NOC_KEYSTORE_B64 is empty"
+            exit 1
+          fi
+
+      - name: Bump versionCode
+        run: |
+          NEXT_CODE=$((100 + ${GITHUB_RUN_NUMBER:-1}))
+          sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEXT_CODE}/" app/build.gradle.kts
+          grep -n "versionCode" app/build.gradle.kts
+
+      - name: Build Pocket-NOC APK
+        env:
+          POCKET_NOC_KEYSTORE_PATH: keystore/pocket-noc.jks
+          POCKET_NOC_STORE_PASSWORD: ${{ secrets.POCKET_NOC_STORE_PASSWORD }}
+          POCKET_NOC_KEY_PASSWORD: ${{ secrets.POCKET_NOC_KEY_PASSWORD }}
+          POCKET_NOC_KEY_ALIAS: ${{ secrets.POCKET_NOC_KEY_ALIAS }}
         run: gradle assembleDebug
+
+      - name: Rename APK to Pocket-NOC.apk
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Pocket-NOC.apk
+          ls -lh dist/Pocket-NOC.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: PocketNOC-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Pocket-NOC
+          path: dist/Pocket-NOC.apk
