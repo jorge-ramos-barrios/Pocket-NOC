@@ -114,4 +114,17 @@
     <string name="severity_critical">Crítico</string>
     <string name="templates_title">Plantillas rápidas</string>
     <string name="thresholds_title">Umbrales de latencia (ms)</string>
+    <string name="filter_status_all">Todos</string>
+    <string name="filter_status_down">Caídos</string>
+    <string name="filter_status_warning">Advertencia</string>
+    <string name="search_nodes_hint">Buscar por nombre, IP o grupo</string>
+    <string name="empty_filter_title">Sin nodos que coincidan</string>
+    <string name="empty_filter_subtitle">Ajusta la búsqueda o el filtro activo.</string>
+    <string name="action_create">Crear</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="profile_add">Nuevo</string>
+    <string name="profile_new_title">Nuevo perfil de red</string>
+    <string name="profile_name_hint">Nombre del perfil (ej. Oficina, CCTV)</string>
+    <string name="profile_delete_title">¿Eliminar perfil?</string>
+    <string name="profile_delete_message">Esto eliminará el perfil "%1$s" y sus nodos.</string>
 </resources>

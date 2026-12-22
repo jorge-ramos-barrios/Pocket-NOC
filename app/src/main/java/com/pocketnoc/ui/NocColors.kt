@@ -15,9 +15,11 @@ object NocColors {
     val NeonPurpleLight = Color(0xFFA78BFA)
     val NeonBlue = Color(0xFF38BDF8)
     val NeonGreen = Color(0xFF22C55E)
+    val NeonAmber = Color(0xFFF59E0B)
     val NeonRed = Color(0xFFEF4444)
 
     val GreenTintBg = Color(0xFF0E2219)
+    val AmberTintBg = Color(0xFF241B0E)
     val RedTintBg = Color(0xFF261217)
     val PurpleTintBg = Color(0xFF171429)
 

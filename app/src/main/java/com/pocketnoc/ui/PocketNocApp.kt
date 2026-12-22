@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Sensors
@@ -36,10 +38,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.data.saveProfiles
+import com.pocketnoc.data.loadLatencyThresholds
+import com.pocketnoc.data.loadLatencySamples
+import com.pocketnoc.data.getActiveProfileId
+import com.pocketnoc.data.ensureDefaultProfiles
+import com.pocketnoc.data.appendLatencySample
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.model.ServiceStatus
+import com.pocketnoc.model.evaluateSeverity
+import com.pocketnoc.model.NetworkProfile
+import com.pocketnoc.model.LatencyThresholds
+import com.pocketnoc.model.LatencySample
+import com.pocketnoc.model.HealthSeverity
+import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.worker.MonitorWorker
 import kotlinx.coroutines.delay
@@ -58,6 +72,12 @@ private enum class NavTab(val labelRes: Int, val icon: ImageVector) {
 
 private const val ALL_GROUPS_KEY = "__ALL__"
 
+private enum class StatusFilter {
+    ALL,
+    DOWN,
+    WARNING
+}
+
 @Composable
 fun PocketNocApp(storage: NocStorage) {
     val context = LocalContext.current
@@ -65,24 +85,102 @@ fun PocketNocApp(storage: NocStorage) {
 
     fun safeNetInfo(): LocalNetworkInfo {
         return runCatching { NetworkMonitor.getLocalNetworkInfo(context) }
-            .getOrDefault(LocalNetworkInfo(connectionType = context.getString(R.string.net_active), localIp = "N/A"))
+            .getOrDefault(
+                LocalNetworkInfo(
+                    connectionType = context.getString(R.string.net_active),
+                    localIp = "N/A"
+                )
+            )
+    }
+
+    fun hydrateHistory(list: List<Endpoint>): List<Endpoint> {
+        val legacyById = storage.loadEndpoints().associateBy { it.id }
+        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        return list.map { ep ->
+            if (ep.history.isNotEmpty()) {
+                ep
+            } else {
+                val samples = storage.loadLatencySamples(context, ep.id).takeLast(30)
+                val restored = if (samples.isNotEmpty()) {
+                    samples.map { s ->
+                        CheckRecord(
+                            timestamp = timeFmt.format(Date(s.timestampEpochMs)),
+                            latencyMs = s.latencyMs,
+                            status = s.status,
+                            httpCode = s.httpCode
+                        )
+                    }
+                } else {
+                    legacyById[ep.id]?.history ?: emptyList()
+                }
+                ep.copy(history = restored)
+            }
+        }
+    }
+
+    val initialProfiles = remember {
+        storage.ensureDefaultProfiles(
+            context = context,
+            defaultHomeName = context.getString(R.string.profile_default_home),
+            defaultTestsName = context.getString(R.string.profile_default_tests)
+        )
+    }
+    val initialActiveProfileId = remember {
+        val saved = storage.getActiveProfileId(context)
+        if (initialProfiles.any { it.id == saved }) saved else initialProfiles.first().id
+    }
+    val initialEndpoints = remember {
+        val activeList = initialProfiles.find { it.id == initialActiveProfileId }?.endpoints ?: emptyList()
+        hydrateHistory(activeList)
     }
 
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
-    var endpoints by remember { mutableStateOf(storage.loadEndpoints()) }
+    var profiles by remember { mutableStateOf(initialProfiles) }
+    var activeProfileId by remember { mutableStateOf(initialActiveProfileId) }
+    var endpoints by remember { mutableStateOf(initialEndpoints) }
     var alerts by remember { mutableStateOf(storage.loadAlerts()) }
     var settings by remember { mutableStateOf(storage.loadSettings()) }
+    var thresholds by remember { mutableStateOf(storage.loadLatencyThresholds(context)) }
     var netInfo by remember { mutableStateOf(safeNetInfo()) }
 
     var isScanning by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showNewProfileDialog by remember { mutableStateOf(false) }
+    var profilePendingDelete by remember { mutableStateOf<NetworkProfile?>(null) }
     var selectedEndpointId by remember { mutableStateOf<String?>(null) }
     var selectedGroup by remember { mutableStateOf(ALL_GROUPS_KEY) }
+    var selectedStatusFilter by remember { mutableStateOf(StatusFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    fun persistEndpoints(newList: List<Endpoint>) {
+        endpoints = newList
+        storage.saveEndpoints(newList)
+        val updatedProfiles = profiles.map { profile ->
+            if (profile.id == activeProfileId) profile.copy(endpoints = newList) else profile
+        }
+        profiles = updatedProfiles
+        storage.saveProfiles(context, updatedProfiles, activeProfileId)
+    }
+
+    fun switchProfile(targetId: String) {
+        if (targetId == activeProfileId) return
+        val target = profiles.find { it.id == targetId } ?: return
+        val hydrated = hydrateHistory(target.endpoints)
+        activeProfileId = target.id
+        endpoints = hydrated
+        selectedGroup = ALL_GROUPS_KEY
+        selectedStatusFilter = StatusFilter.ALL
+        searchQuery = ""
+        storage.saveEndpoints(hydrated)
+        storage.saveProfiles(context, profiles, activeProfileId)
+    }
 
     fun recordTransitionAlert(previous: Endpoint, updated: Endpoint, currentAlerts: MutableList<AlertEvent>) {
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
         if (previous.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
-            val msg = updated.httpCode?.let { context.getString(R.string.alert_down_http, it) } ?: context.getString(R.string.alert_down_timeout)
+            val msg = updated.httpCode?.let {
+                context.getString(R.string.alert_down_http, it)
+            } ?: context.getString(R.string.alert_down_timeout)
             currentAlerts.add(
                 0,
                 AlertEvent(
@@ -114,6 +212,7 @@ fun PocketNocApp(storage: NocStorage) {
         scope.launch {
             isScanning = true
             netInfo = safeNetInfo()
+            thresholds = storage.loadLatencyThresholds(context)
             val snapshot = endpoints
             endpoints = snapshot.map { it.copy(status = ServiceStatus.CHECKING) }
 
@@ -121,12 +220,22 @@ fun PocketNocApp(storage: NocStorage) {
             val results = snapshot.map { ep ->
                 val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
                 recordTransitionAlert(ep, checked, updatedAlerts)
+                storage.appendLatencySample(
+                    context = context,
+                    endpointId = checked.id,
+                    sample = LatencySample(
+                        timestampEpochMs = System.currentTimeMillis(),
+                        latencyMs = checked.latencyMs,
+                        status = checked.status,
+                        httpCode = checked.httpCode
+                    ),
+                    maxSamples = 200
+                )
                 checked
             }
 
-            endpoints = results
+            persistEndpoints(results)
             alerts = updatedAlerts.take(50)
-            storage.saveEndpoints(results)
             storage.saveAlerts(alerts)
             isScanning = false
         }
@@ -136,15 +245,26 @@ fun PocketNocApp(storage: NocStorage) {
         val target = endpoints.find { it.id == id } ?: return
         scope.launch {
             isScanning = true
+            thresholds = storage.loadLatencyThresholds(context)
             endpoints = endpoints.map { if (it.id == id) it.copy(status = ServiceStatus.CHECKING) else it }
             val checked = NetworkMonitor.checkEndpoint(target, settings.timeoutMs)
             val updatedAlerts = alerts.toMutableList()
             recordTransitionAlert(target, checked, updatedAlerts)
+            storage.appendLatencySample(
+                context = context,
+                endpointId = checked.id,
+                sample = LatencySample(
+                    timestampEpochMs = System.currentTimeMillis(),
+                    latencyMs = checked.latencyMs,
+                    status = checked.status,
+                    httpCode = checked.httpCode
+                ),
+                maxSamples = 200
+            )
 
             val newList = endpoints.map { if (it.id == id) checked else it }
-            endpoints = newList
+            persistEndpoints(newList)
             alerts = updatedAlerts.take(50)
-            storage.saveEndpoints(newList)
             storage.saveAlerts(alerts)
             isScanning = false
         }
@@ -213,6 +333,9 @@ fun PocketNocApp(storage: NocStorage) {
                                         if (tab == NavTab.SETTINGS) {
                                             netInfo = safeNetInfo()
                                         }
+                                        if (tab == NavTab.MONITOR) {
+                                            thresholds = storage.loadLatencyThresholds(context)
+                                        }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -251,10 +374,20 @@ fun PocketNocApp(storage: NocStorage) {
             ) {
                 when (currentTab) {
                     NavTab.MONITOR -> MonitorTabContent(
+                        profiles = profiles,
+                        activeProfileId = activeProfileId,
                         endpoints = endpoints,
+                        thresholds = thresholds,
                         selectedGroup = selectedGroup,
+                        selectedStatusFilter = selectedStatusFilter,
+                        searchQuery = searchQuery,
                         isScanning = isScanning,
+                        onSelectProfile = { switchProfile(it) },
+                        onAddProfile = { showNewProfileDialog = true },
+                        onRequestDeleteProfile = { profilePendingDelete = it },
                         onSelectGroup = { selectedGroup = it },
+                        onSelectStatusFilter = { selectedStatusFilter = it },
+                        onSearchQueryChange = { searchQuery = it },
                         onVerifyAll = { runAllChecks() },
                         onEndpointClick = { selectedEndpointId = it.id }
                     )
@@ -290,8 +423,7 @@ fun PocketNocApp(storage: NocStorage) {
                         },
                         onImportEndpoints = { imported ->
                             val merged = endpoints + imported
-                            endpoints = merged
-                            storage.saveEndpoints(merged)
+                            persistEndpoints(merged)
                         }
                     )
                 }
@@ -310,10 +442,118 @@ fun PocketNocApp(storage: NocStorage) {
                         group = group,
                         checkType = checkType
                     )
-                    val updated = endpoints + newEndpoint
-                    endpoints = updated
-                    storage.saveEndpoints(updated)
+                    persistEndpoints(endpoints + newEndpoint)
                     showAddDialog = false
+                }
+            )
+        }
+
+        if (showNewProfileDialog) {
+            var newProfileName by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showNewProfileDialog = false },
+                containerColor = NocColors.SurfaceDark,
+                title = {
+                    Text(
+                        text = stringResource(R.string.profile_new_title),
+                        color = NocColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    OutlinedTextField(
+                        value = newProfileName,
+                        onValueChange = { newProfileName = it },
+                        label = { Text(stringResource(R.string.profile_name_hint)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NocColors.NeonPurpleLight,
+                            unfocusedBorderColor = NocColors.BorderSubtle,
+                            focusedTextColor = NocColors.TextPrimary,
+                            unfocusedTextColor = NocColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = newProfileName.isNotBlank(),
+                        onClick = {
+                            val created = NetworkProfile(
+                                id = "profile_${UUID.randomUUID()}",
+                                name = newProfileName.trim(),
+                                endpoints = emptyList()
+                            )
+                            val updatedProfiles = profiles + created
+                            profiles = updatedProfiles
+                            activeProfileId = created.id
+                            endpoints = emptyList()
+                            selectedGroup = ALL_GROUPS_KEY
+                            selectedStatusFilter = StatusFilter.ALL
+                            searchQuery = ""
+                            storage.saveEndpoints(emptyList())
+                            storage.saveProfiles(context, updatedProfiles, activeProfileId)
+                            showNewProfileDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple)
+                    ) {
+                        Text(stringResource(R.string.action_create), color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showNewProfileDialog = false }) {
+                        Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
+                    }
+                }
+            )
+        }
+
+        val pendingDelete = profilePendingDelete
+        if (pendingDelete != null && profiles.size > 1) {
+            AlertDialog(
+                onDismissRequest = { profilePendingDelete = null },
+                containerColor = NocColors.SurfaceDark,
+                title = {
+                    Text(
+                        text = stringResource(R.string.profile_delete_title),
+                        color = NocColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.profile_delete_message, pendingDelete.name),
+                        color = NocColors.TextSecondary
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val remaining = profiles.filterNot { it.id == pendingDelete.id }
+                            if (remaining.isNotEmpty()) {
+                                profiles = remaining
+                                val nextActive = if (activeProfileId == pendingDelete.id) {
+                                    remaining.first()
+                                } else {
+                                    remaining.find { it.id == activeProfileId } ?: remaining.first()
+                                }
+                                val hydrated = hydrateHistory(nextActive.endpoints)
+                                activeProfileId = nextActive.id
+                                endpoints = hydrated
+                                storage.saveEndpoints(hydrated)
+                                storage.saveProfiles(context, remaining, activeProfileId)
+                            }
+                            profilePendingDelete = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonRed)
+                    ) {
+                        Text(stringResource(R.string.action_delete), color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { profilePendingDelete = null }) {
+                        Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
+                    }
                 }
             )
         }
@@ -326,9 +566,7 @@ fun PocketNocApp(storage: NocStorage) {
                 onDismiss = { selectedEndpointId = null },
                 onCheckSingle = { runSingleCheck(activeDetail.id) },
                 onDelete = {
-                    val updated = endpoints.filterNot { it.id == activeDetail.id }
-                    endpoints = updated
-                    storage.saveEndpoints(updated)
+                    persistEndpoints(endpoints.filterNot { it.id == activeDetail.id })
                     selectedEndpointId = null
                 }
             )
@@ -338,24 +576,55 @@ fun PocketNocApp(storage: NocStorage) {
 
 @Composable
 private fun MonitorTabContent(
+    profiles: List<NetworkProfile>,
+    activeProfileId: String,
     endpoints: List<Endpoint>,
+    thresholds: LatencyThresholds,
     selectedGroup: String,
+    selectedStatusFilter: StatusFilter,
+    searchQuery: String,
     isScanning: Boolean,
+    onSelectProfile: (String) -> Unit,
+    onAddProfile: () -> Unit,
+    onRequestDeleteProfile: (NetworkProfile) -> Unit,
     onSelectGroup: (String) -> Unit,
+    onSelectStatusFilter: (StatusFilter) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onVerifyAll: () -> Unit,
     onEndpointClick: (Endpoint) -> Unit
 ) {
     val activeCount = endpoints.count { it.status == ServiceStatus.UP }
     val downCount = endpoints.count { it.status == ServiceStatus.DOWN }
+    val warnCount = endpoints.count { ep ->
+        ep.status == ServiceStatus.UP &&
+            evaluateSeverity(ep.status, ep.latencyMs, thresholds).let {
+                it == HealthSeverity.WARNING || it == HealthSeverity.CRITICAL
+            }
+    }
     val latencies = endpoints.mapNotNull { it.latencyMs }
     val avgLatency = if (latencies.isNotEmpty()) "${latencies.average().toLong()} ms" else "-- ms"
 
     val groups = remember(endpoints) {
         listOf(ALL_GROUPS_KEY) + endpoints.map { it.group }.distinct()
     }
-    val filtered = remember(endpoints, selectedGroup) {
-        if (selectedGroup == ALL_GROUPS_KEY || selectedGroup !in groups) endpoints
-        else endpoints.filter { it.group == selectedGroup }
+    val query = searchQuery.trim().lowercase()
+    val filtered = remember(endpoints, selectedGroup, selectedStatusFilter, query, thresholds) {
+        endpoints.filter { ep ->
+            val groupMatch = selectedGroup == ALL_GROUPS_KEY || selectedGroup !in groups || ep.group == selectedGroup
+            val statusMatch = when (selectedStatusFilter) {
+                StatusFilter.ALL -> true
+                StatusFilter.DOWN -> ep.status == ServiceStatus.DOWN
+                StatusFilter.WARNING -> ep.status == ServiceStatus.UP &&
+                    evaluateSeverity(ep.status, ep.latencyMs, thresholds).let {
+                        it == HealthSeverity.WARNING || it == HealthSeverity.CRITICAL
+                    }
+            }
+            val queryMatch = query.isEmpty() ||
+                ep.name.lowercase().contains(query) ||
+                ep.host.lowercase().contains(query) ||
+                ep.group.lowercase().contains(query)
+            groupMatch && statusMatch && queryMatch
+        }
     }
 
     Column(
@@ -373,7 +642,7 @@ private fun MonitorTabContent(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Pocket NOC",
+                        text = stringResource(R.string.app_name),
                         color = NocColors.TextPrimary,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
@@ -405,7 +674,61 @@ private fun MonitorTabContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(profiles, key = { it.id }) { profile ->
+                val isSelected = profile.id == activeProfileId
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectProfile(profile.id) },
+                    label = { Text(profile.name, fontSize = 12.sp) },
+                    trailingIcon = if (isSelected && profiles.size > 1) {
+                        {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.action_delete),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { onRequestDeleteProfile(profile) }
+                            )
+                        }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NocColors.NeonPurple.copy(alpha = 0.28f),
+                        selectedLabelColor = NocColors.NeonPurpleLight,
+                        selectedTrailingIconColor = NocColors.NeonPurpleLight,
+                        containerColor = NocColors.SurfaceDark,
+                        labelColor = NocColors.TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = NocColors.BorderSubtle,
+                        selectedBorderColor = NocColors.NeonPurpleLight
+                    )
+                )
+            }
+            item {
+                AssistChip(
+                    onClick = onAddProfile,
+                    label = { Text("+ " + stringResource(R.string.profile_add), fontSize = 12.sp) },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = NocColors.SurfaceDark,
+                        labelColor = NocColors.NeonBlue
+                    ),
+                    border = AssistChipDefaults.assistChipBorder(
+                        enabled = true,
+                        borderColor = NocColors.BorderSubtle
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -434,15 +757,97 @@ private fun MonitorTabContent(
             )
         }
 
+        if (endpoints.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.search_nodes_hint),
+                        color = NocColors.TextMuted,
+                        fontSize = 13.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = NocColors.TextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                tint = NocColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NocColors.NeonPurpleLight,
+                    unfocusedBorderColor = NocColors.BorderSubtle,
+                    focusedContainerColor = NocColors.SurfaceDark,
+                    unfocusedContainerColor = NocColors.SurfaceDark,
+                    focusedTextColor = NocColors.TextPrimary,
+                    unfocusedTextColor = NocColors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val filterItems = listOf(
+                    StatusFilter.ALL to stringResource(R.string.filter_status_all),
+                    StatusFilter.DOWN to (stringResource(R.string.filter_status_down) + " (" + downCount + ")"),
+                    StatusFilter.WARNING to (stringResource(R.string.filter_status_warning) + " (" + warnCount + ")")
+                )
+                filterItems.forEach { (filter, label) ->
+                    val isSelected = selectedStatusFilter == filter
+                    val accent = when (filter) {
+                        StatusFilter.ALL -> NocColors.NeonPurple
+                        StatusFilter.DOWN -> NocColors.NeonRed
+                        StatusFilter.WARNING -> NocColors.NeonAmber
+                    }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectStatusFilter(filter) },
+                        label = { Text(label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accent.copy(alpha = 0.25f),
+                            selectedLabelColor = NocColors.TextPrimary,
+                            containerColor = NocColors.SurfaceDark,
+                            labelColor = NocColors.TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = NocColors.BorderSubtle,
+                            selectedBorderColor = accent
+                        )
+                    )
+                }
+            }
+        }
+
         if (groups.size > 2) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(groups) { grp ->
                     val isSelected = selectedGroup == grp
+                    val chipLabel = if (grp == ALL_GROUPS_KEY) stringResource(R.string.filter_all) else grp
                     FilterChip(
                         selected = isSelected,
                         onClick = { onSelectGroup(grp) },
-                        label = { Text(if (grp == ALL_GROUPS_KEY) stringResource(R.string.filter_all) else grp, fontSize = 12.sp) },
+                        label = { Text(chipLabel, fontSize = 12.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = NocColors.NeonPurple,
                             selectedLabelColor = Color.White,
@@ -460,12 +865,17 @@ private fun MonitorTabContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (endpoints.isEmpty()) {
             EmptyStateCard(
                 title = stringResource(R.string.empty_servers_title),
                 subtitle = stringResource(R.string.empty_servers_subtitle)
+            )
+        } else if (filtered.isEmpty()) {
+            EmptyStateCard(
+                title = stringResource(R.string.empty_filter_title),
+                subtitle = stringResource(R.string.empty_filter_subtitle)
             )
         } else {
             LazyColumn(
@@ -473,7 +883,11 @@ private fun MonitorTabContent(
                 contentPadding = PaddingValues(bottom = 84.dp)
             ) {
                 items(filtered, key = { it.id }) { ep ->
-                    EndpointCard(endpoint = ep, onClick = { onEndpointClick(ep) })
+                    EndpointCard(
+                        endpoint = ep,
+                        thresholds = thresholds,
+                        onClick = { onEndpointClick(ep) }
+                    )
                 }
             }
         }
@@ -608,17 +1022,26 @@ private fun KpiLatencyCard(
 @Composable
 private fun EndpointCard(
     endpoint: Endpoint,
+    thresholds: LatencyThresholds,
     onClick: () -> Unit
 ) {
+    val severity = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
     val statusColor = when (endpoint.status) {
-        ServiceStatus.UP -> NocColors.NeonGreen
-        ServiceStatus.DOWN -> NocColors.NeonRed
         ServiceStatus.CHECKING -> NocColors.NeonBlue
         ServiceStatus.UNKNOWN -> NocColors.TextMuted
+        ServiceStatus.DOWN -> NocColors.NeonRed
+        ServiceStatus.UP -> when (severity) {
+            HealthSeverity.OK -> NocColors.NeonGreen
+            HealthSeverity.WARNING -> NocColors.NeonAmber
+            HealthSeverity.CRITICAL -> NocColors.NeonRed
+            HealthSeverity.UNKNOWN -> NocColors.TextMuted
+        }
     }
 
-    val cardBg = when (endpoint.status) {
-        ServiceStatus.DOWN -> NocColors.RedTintBg.copy(alpha = 0.7f)
+    val cardBg = when {
+        endpoint.status == ServiceStatus.DOWN -> NocColors.RedTintBg.copy(alpha = 0.7f)
+        endpoint.status == ServiceStatus.UP && severity == HealthSeverity.CRITICAL -> NocColors.RedTintBg.copy(alpha = 0.55f)
+        endpoint.status == ServiceStatus.UP && severity == HealthSeverity.WARNING -> NocColors.AmberTintBg.copy(alpha = 0.65f)
         else -> NocColors.SurfaceDark
     }
 

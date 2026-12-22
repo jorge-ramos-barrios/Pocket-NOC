@@ -114,4 +114,17 @@
     <string name="severity_critical">Critical</string>
     <string name="templates_title">Quick templates</string>
     <string name="thresholds_title">Latency thresholds (ms)</string>
+    <string name="filter_status_all">All</string>
+    <string name="filter_status_down">Down</string>
+    <string name="filter_status_warning">Warning</string>
+    <string name="search_nodes_hint">Search by name, IP, or group</string>
+    <string name="empty_filter_title">No matching nodes</string>
+    <string name="empty_filter_subtitle">Adjust the search query or active filter.</string>
+    <string name="action_create">Create</string>
+    <string name="action_delete">Delete</string>
+    <string name="profile_add">New</string>
+    <string name="profile_new_title">New network profile</string>
+    <string name="profile_name_hint">Profile name (e.g., Office, CCTV)</string>
+    <string name="profile_delete_title">Delete profile?</string>
+    <string name="profile_delete_message">This will remove profile "%1$s" and its nodes.</string>
 </resources>

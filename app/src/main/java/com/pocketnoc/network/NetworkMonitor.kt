@@ -10,6 +10,7 @@ import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.model.ServiceStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -23,17 +24,31 @@ import java.util.Locale
 
 object NetworkMonitor {
 
-    suspend fun checkEndpoint(endpoint: Endpoint, timeoutMs: Int = 3000): Endpoint {
+    suspend fun checkEndpoint(
+        endpoint: Endpoint,
+        timeoutMs: Int = 3000,
+        retriesOnFailure: Int = 1,
+        retryDelayMs: Long = 1200L
+    ): Endpoint {
         return withContext(Dispatchers.IO) {
-            val startTime = System.currentTimeMillis()
-            val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            var attempt = 0
+            var result: ProbeResult
 
-            val result = when (endpoint.checkType) {
-                CheckType.TCP -> checkTcp(endpoint.host, endpoint.port, timeoutMs, startTime)
-                CheckType.HTTP -> checkHttp("http", endpoint.host, endpoint.port, timeoutMs, startTime)
-                CheckType.HTTPS -> checkHttp("https", endpoint.host, endpoint.port, timeoutMs, startTime)
+            while (true) {
+                val startTime = System.currentTimeMillis()
+                result = when (endpoint.checkType) {
+                    CheckType.TCP -> checkTcp(endpoint.host, endpoint.port, timeoutMs, startTime)
+                    CheckType.HTTP -> checkHttp("http", endpoint.host, endpoint.port, timeoutMs, startTime)
+                    CheckType.HTTPS -> checkHttp("https", endpoint.host, endpoint.port, timeoutMs, startTime)
+                }
+                if (result.status == ServiceStatus.UP || attempt >= retriesOnFailure) {
+                    break
+                }
+                attempt++
+                delay(retryDelayMs)
             }
 
+            val timestamp = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             val record = CheckRecord(
                 timestamp = timestamp,
                 latencyMs = result.latencyMs,
@@ -167,7 +182,7 @@ object NetworkMonitor {
         sb.appendLine("=== POCKET NOC REPORT ===")
         sb.appendLine("Date: $now")
         sb.appendLine("Local network: ${netInfo.connectionType} (${netInfo.localIp})")
-        sb.appendLine("Summary: $upCount Active | $downCount Down | ${endpoints.size} Total")
+        sb.appendLine("Summary: " + upCount + " Active | " + downCount + " Down | " + endpoints.size + " Total")
         sb.appendLine("--------------------------")
         endpoints.forEach { ep ->
             val stateText = when (ep.status) {
