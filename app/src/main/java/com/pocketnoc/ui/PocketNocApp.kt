@@ -1,5 +1,6 @@
 package com.pocketnoc.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,17 +26,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.AlertEvent
-import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
+import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.worker.MonitorWorker
@@ -57,11 +60,16 @@ fun PocketNocApp(storage: NocStorage) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    fun safeNetInfo(): LocalNetworkInfo {
+        return runCatching { NetworkMonitor.getLocalNetworkInfo(context) }
+            .getOrDefault(LocalNetworkInfo(connectionType = "Red activa", localIp = "N/A"))
+    }
+
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
     var endpoints by remember { mutableStateOf(storage.loadEndpoints()) }
     var alerts by remember { mutableStateOf(storage.loadAlerts()) }
     var settings by remember { mutableStateOf(storage.loadSettings()) }
-    var netInfo by remember { mutableStateOf(NetworkMonitor.getLocalNetworkInfo(context)) }
+    var netInfo by remember { mutableStateOf(safeNetInfo()) }
 
     var isScanning by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -102,7 +110,7 @@ fun PocketNocApp(storage: NocStorage) {
         if (endpoints.isEmpty() || isScanning) return
         scope.launch {
             isScanning = true
-            netInfo = NetworkMonitor.getLocalNetworkInfo(context)
+            netInfo = safeNetInfo()
             val snapshot = endpoints
             endpoints = snapshot.map { it.copy(status = ServiceStatus.CHECKING) }
 
@@ -148,167 +156,180 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
-    Scaffold(
-        containerColor = NocColors.BgDark,
-        floatingActionButton = {
-            if (currentTab == NavTab.MONITOR) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(NocColors.LogoGradient)
-                        .clickable { showAddDialog = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = NocColors.NeonPurple,
+            background = NocColors.BgDark,
+            surface = NocColors.SurfaceDark,
+            onPrimary = Color.White,
+            onBackground = NocColors.TextPrimary,
+            onSurface = NocColors.TextPrimary
+        )
+    ) {
+        Scaffold(
+            containerColor = NocColors.BgDark,
+            floatingActionButton = {
+                if (currentTab == NavTab.MONITOR) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(NocColors.LogoGradient)
+                            .clickable { showAddDialog = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
-            }
-        },
-        bottomBar = {
-            Surface(
-                color = NocColors.NavBarDark,
-                border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.6f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
+            },
+            bottomBar = {
+                Surface(
+                    color = NocColors.NavBarDark,
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.6f))
                 ) {
-                    NavTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    currentTab = tab
-                                    if (tab == NavTab.SETTINGS) {
-                                        netInfo = NetworkMonitor.getLocalNetworkInfo(context)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = tab.label,
-                                color = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NavTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            Column(
                                 modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) NocColors.NeonPurpleLight else Color.Transparent)
-                            )
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        currentTab = tab
+                                        if (tab == NavTab.SETTINGS) {
+                                            netInfo = safeNetInfo()
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) NocColors.NeonPurpleLight else Color.Transparent)
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(NocColors.BgDark)
-                .padding(innerPadding)
-        ) {
-            when (currentTab) {
-                NavTab.MONITOR -> MonitorTabContent(
-                    endpoints = endpoints,
-                    selectedGroup = selectedGroup,
-                    isScanning = isScanning,
-                    onSelectGroup = { selectedGroup = it },
-                    onVerifyAll = { runAllChecks() },
-                    onEndpointClick = { selectedEndpointId = it.id }
-                )
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(NocColors.BgDark)
+                    .padding(innerPadding)
+            ) {
+                when (currentTab) {
+                    NavTab.MONITOR -> MonitorTabContent(
+                        endpoints = endpoints,
+                        selectedGroup = selectedGroup,
+                        isScanning = isScanning,
+                        onSelectGroup = { selectedGroup = it },
+                        onVerifyAll = { runAllChecks() },
+                        onEndpointClick = { selectedEndpointId = it.id }
+                    )
 
-                NavTab.HISTORY -> HistoryTab(
-                    endpoints = endpoints,
-                    netInfo = netInfo
-                )
+                    NavTab.HISTORY -> HistoryTab(
+                        endpoints = endpoints,
+                        netInfo = netInfo
+                    )
 
-                NavTab.ALERTS -> AlertsTab(
-                    alerts = alerts,
-                    onClearAlerts = {
-                        alerts = emptyList()
-                        storage.saveAlerts(emptyList())
-                    }
-                )
+                    NavTab.ALERTS -> AlertsTab(
+                        alerts = alerts,
+                        onClearAlerts = {
+                            alerts = emptyList()
+                            storage.saveAlerts(emptyList())
+                        }
+                    )
 
-                NavTab.SETTINGS -> SettingsTab(
-                    settings = settings,
-                    netInfo = netInfo,
-                    endpoints = endpoints,
-                    storage = storage,
-                    onUpdateSettings = { updated ->
-                        settings = updated
-                        storage.saveSettings(updated)
-                        MonitorWorker.schedule(
-                            context = context,
-                            enabled = updated.backgroundAlertsEnabled,
-                            intervalMinutes = updated.backgroundIntervalMinutes
-                        )
-                    },
-                    onImportEndpoints = { imported ->
-                        val merged = endpoints + imported
-                        endpoints = merged
-                        storage.saveEndpoints(merged)
-                    }
-                )
+                    NavTab.SETTINGS -> SettingsTab(
+                        settings = settings,
+                        netInfo = netInfo,
+                        endpoints = endpoints,
+                        storage = storage,
+                        onUpdateSettings = { updated ->
+                            settings = updated
+                            storage.saveSettings(updated)
+                            runCatching {
+                                MonitorWorker.schedule(
+                                    context = context,
+                                    enabled = updated.backgroundAlertsEnabled,
+                                    intervalMinutes = updated.backgroundIntervalMinutes
+                                )
+                            }
+                        },
+                        onImportEndpoints = { imported ->
+                            val merged = endpoints + imported
+                            endpoints = merged
+                            storage.saveEndpoints(merged)
+                        }
+                    )
+                }
             }
         }
-    }
 
-    if (showAddDialog) {
-        AddEndpointDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { name, host, port, group, checkType ->
-                val newEndpoint = Endpoint(
-                    id = UUID.randomUUID().toString(),
-                    name = name,
-                    host = host,
-                    port = port,
-                    group = group,
-                    checkType = checkType
-                )
-                val updated = endpoints + newEndpoint
-                endpoints = updated
-                storage.saveEndpoints(updated)
-                showAddDialog = false
-            }
-        )
-    }
+        if (showAddDialog) {
+            AddEndpointDialog(
+                onDismiss = { showAddDialog = false },
+                onConfirm = { name, host, port, group, checkType ->
+                    val newEndpoint = Endpoint(
+                        id = UUID.randomUUID().toString(),
+                        name = name,
+                        host = host,
+                        port = port,
+                        group = group,
+                        checkType = checkType
+                    )
+                    val updated = endpoints + newEndpoint
+                    endpoints = updated
+                    storage.saveEndpoints(updated)
+                    showAddDialog = false
+                }
+            )
+        }
 
-    val activeDetail = endpoints.find { it.id == selectedEndpointId }
-    if (activeDetail != null) {
-        EndpointDetailDialog(
-            endpoint = activeDetail,
-            isChecking = isScanning,
-            onDismiss = { selectedEndpointId = null },
-            onCheckSingle = { runSingleCheck(activeDetail.id) },
-            onDelete = {
-                val updated = endpoints.filterNot { it.id == activeDetail.id }
-                endpoints = updated
-                storage.saveEndpoints(updated)
-                selectedEndpointId = null
-            }
-        )
+        val activeDetail = endpoints.find { it.id == selectedEndpointId }
+        if (activeDetail != null) {
+            EndpointDetailDialog(
+                endpoint = activeDetail,
+                isChecking = isScanning,
+                onDismiss = { selectedEndpointId = null },
+                onCheckSingle = { runSingleCheck(activeDetail.id) },
+                onDelete = {
+                    val updated = endpoints.filterNot { it.id == activeDetail.id }
+                    endpoints = updated
+                    storage.saveEndpoints(updated)
+                    selectedEndpointId = null
+                }
+            )
+        }
     }
 }
 
@@ -345,13 +366,7 @@ private fun MonitorTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(id = R.mipmap.ic_launcher),
-                    contentDescription = "Pocket NOC",
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
+                SafeAppLogo()
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
@@ -458,6 +473,48 @@ private fun MonitorTabContent(
                     EndpointCard(endpoint = ep, onClick = { onEndpointClick(ep) })
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SafeAppLogo() {
+    val context = LocalContext.current
+    val logoBitmap = remember {
+        runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher, opts)
+            val maxDim = maxOf(opts.outWidth, opts.outHeight)
+            val sample = if (maxDim > 256) (maxDim / 128).coerceAtLeast(1) else 1
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher, decodeOpts)
+                ?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    if (logoBitmap != null) {
+        Image(
+            bitmap = logoBitmap,
+            contentDescription = "Pocket NOC",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NocColors.LogoGradient),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Shield,
+                contentDescription = "Pocket NOC",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
