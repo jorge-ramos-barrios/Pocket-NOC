@@ -83,7 +83,7 @@
     <string name="detail_summary_node">Node: %1$s [\%2$s]</string>
     <string name="detail_summary_target">Target: %1$s %2$s:\%3$d</string>
     <string name="detail_summary_status">Current status: %1$s (\%2$s)</string>
-    <string name="detail_summary_stats">Uptime: %1$d%% | Average: %2$s \vert{} Outages: \%3$d</string>
+    <string name="detail_summary_stats">Uptime: %1$d%% | Average: %2$s | Outages: \%3$d</string>
     <string name="detail_summary_last">Last check: %1$s</string>
 
     <string name="net_offline">Offline</string>
@@ -95,7 +95,7 @@
     <string name="report_header">=== POCKET NOC REPORT ===</string>
     <string name="report_date">Date: %1$s</string>
     <string name="report_local_net">Local network: %1$s (\%2$s)</string>
-    <string name="report_summary">Summary: %1$d Active | %2$d Down \vert{} \%3$d Total</string>
+    <string name="report_summary">Summary: %1$d Active | %2$d Down | \%3$d Total</string>
     <string name="report_state_unknown">UNTESTED</string>
 
     <string name="alert_down_http">Downtime detected (HTTP %1$d)</string>

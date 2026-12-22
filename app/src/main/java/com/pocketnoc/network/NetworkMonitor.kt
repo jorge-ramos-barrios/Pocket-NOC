@@ -167,7 +167,7 @@ object NetworkMonitor {
         sb.appendLine("=== POCKET NOC REPORT ===")
         sb.appendLine("Date: $now")
         sb.appendLine("Local network: ${netInfo.connectionType} (${netInfo.localIp})")
-        sb.appendLine("Summary: $upCount Active | $downCount Down \vert{}${endpoints.size} Total")
+        sb.appendLine("Summary: $upCount Active | $downCount Down | ${endpoints.size} Total")
         sb.appendLine("--------------------------")
         endpoints.forEach { ep ->
             val stateText = when (ep.status) {

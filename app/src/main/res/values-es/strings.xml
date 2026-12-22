@@ -83,7 +83,7 @@
     <string name="detail_summary_node">Nodo: %1$s [\%2$s]</string>
     <string name="detail_summary_target">Destino: %1$s %2$s:\%3$d</string>
     <string name="detail_summary_status">Estado actual: %1$s (\%2$s)</string>
-    <string name="detail_summary_stats">Disponibilidad: %1$d%% | Promedio: %2$s \vert{} Caídas: \%3$d</string>
+    <string name="detail_summary_stats">Disponibilidad: %1$d%% | Promedio: %2$s | Caídas: \%3$d</string>
     <string name="detail_summary_last">Última prueba: %1$s</string>
 
     <string name="net_offline">Sin conexión</string>
@@ -95,7 +95,7 @@
     <string name="report_header">=== REPORTE POCKET NOC ===</string>
     <string name="report_date">Fecha: %1$s</string>
     <string name="report_local_net">Red local: %1$s (\%2$s)</string>
-    <string name="report_summary">Resumen: %1$d Activos | %2$d Caídos \vert{} \%3$d Total</string>
+    <string name="report_summary">Resumen: %1$d Activos | %2$d Caídos | \%3$d Total</string>
     <string name="report_state_unknown">SIN PROBAR</string>
 
     <string name="alert_down_http">Caída detectada (HTTP %1$d)</string>
