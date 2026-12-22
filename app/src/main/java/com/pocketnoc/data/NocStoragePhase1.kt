@@ -1,5 +1,6 @@
 package com.pocketnoc.data
 
+import android.content.Context
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LatencySample
@@ -15,10 +16,11 @@ private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id_v1"
 private const val KEY_HISTORY_PREFIX = "history_v1_"
 
 fun NocStorage.ensureDefaultProfiles(
+    context: Context,
     defaultHomeName: String = "Home / LAN",
     defaultTestsName: String = "Lab / Tests"
 ): List<NetworkProfile> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, 0)
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val raw = prefs.getString(KEY_PROFILES, null)
     if (!raw.isNullOrBlank()) {
         val parsed = parseProfiles(raw)
@@ -29,17 +31,17 @@ fun NocStorage.ensureDefaultProfiles(
         NetworkProfile(id = "profile_home", name = defaultHomeName, endpoints = loadEndpoints()),
         NetworkProfile(id = "profile_tests", name = defaultTestsName, endpoints = emptyList())
     )
-    saveProfiles(defaults, activeProfileId = defaults.first().id)
+    saveProfiles(context, defaults, activeProfileId = defaults.first().id)
     return defaults
 }
 
-fun NocStorage.getActiveProfileId(): String {
-    val prefs = context.getSharedPreferences(PREFS_NAME, 0)
+fun NocStorage.getActiveProfileId(context: Context): String {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     return prefs.getString(KEY_ACTIVE_PROFILE_ID, "profile_home") ?: "profile_home"
 }
 
-fun NocStorage.saveProfiles(profiles: List<NetworkProfile>, activeProfileId: String) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, 0)
+fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, activeProfileId: String) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val arr = JSONArray()
     profiles.forEach { profile ->
         val epArr = JSONArray()
@@ -73,9 +75,14 @@ fun NocStorage.saveProfiles(profiles: List<NetworkProfile>, activeProfileId: Str
         .apply()
 }
 
-fun NocStorage.appendLatencySample(endpointId: String, sample: LatencySample, maxSamples: Int = 200) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, 0)
-    val existing = loadLatencySamples(endpointId).toMutableList()
+fun NocStorage.appendLatencySample(
+    context: Context,
+    endpointId: String,
+    sample: LatencySample,
+    maxSamples: Int = 200
+) {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val existing = loadLatencySamples(context, endpointId).toMutableList()
     existing.add(sample)
     val trimmed = if (existing.size > maxSamples) existing.takeLast(maxSamples) else existing
 
@@ -93,8 +100,8 @@ fun NocStorage.appendLatencySample(endpointId: String, sample: LatencySample, ma
     prefs.edit().putString(KEY_HISTORY_PREFIX + endpointId, arr.toString()).apply()
 }
 
-fun NocStorage.loadLatencySamples(endpointId: String): List<LatencySample> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, 0)
+fun NocStorage.loadLatencySamples(context: Context, endpointId: String): List<LatencySample> {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val raw = prefs.getString(KEY_HISTORY_PREFIX + endpointId, null) ?: return emptyList()
     return runCatching {
         val arr = JSONArray(raw)
