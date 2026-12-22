@@ -97,7 +97,7 @@ fun EndpointDetailDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${endpoint.checkType.name} •${endpoint.host}:${endpoint.port} •${endpoint.group}",
+                                text = "${endpoint.checkType.name} • ${endpoint.host}:${endpoint.port} • ${endpoint.group}",
                                 color = NocColors.TextSecondary,
                                 fontSize = 12.sp
                             )
@@ -208,12 +208,14 @@ fun EndpointDetailDialog(
 
                     OutlinedButton(
                         onClick = {
+                            val latencyText = endpoint.latencyMs?.let { "$it ms" } ?: "TIMEOUT"
+                            val avgText = avgLat?.let { "$it ms" } ?: "N/A"
                             val summary = buildString {
-                                appendLine("Nodo: ${endpoint.name} [${endpoint.group}]")
-                                appendLine("Destino: ${endpoint.checkType.name} ${endpoint.host}:${endpoint.port}")
-                                appendLine("Estado actual: ${endpoint.status.name} (${endpoint.latencyMs?.let { "$it ms" } ?: "TIMEOUT"})")
-                                appendLine("Uptime: $uptimePct\% \vert{} Promedio:${avgLat?.let { "$it ms" } ?: "N/A"} \vert{} Caídas: $downCount")
-                                appendLine("Última prueba: ${endpoint.lastChecked}")
+                                appendLine("Nodo: " + endpoint.name + " [" + endpoint.group + "]")
+                                appendLine("Destino: " + endpoint.checkType.name + " " + endpoint.host + ":" + endpoint.port)
+                                appendLine("Estado actual: " + endpoint.status.name + " (" + latencyText + ")")
+                                appendLine("Uptime: " + uptimePct + "% | Promedio: " + avgText + " | Caídas: " + downCount)
+                                appendLine("Última prueba: " + endpoint.lastChecked)
                             }.trim()
                             clipboard.setText(AnnotatedString(summary))
                             copied = true
