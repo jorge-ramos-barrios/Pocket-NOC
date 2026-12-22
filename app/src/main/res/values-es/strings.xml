@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pocket NOC</string>
+    <string name="tab_monitor">Monitor</string>
+    <string name="tab_history">Historial</string>
+    <string name="tab_alerts">Alertas</string>
+    <string name="tab_settings">Ajustes</string>
+
+    <string name="status_active">Activos</string>
+    <string name="status_down">Caído</string>
+    <string name="status_downs">Caídos</string>
+    <string name="status_latency">Latencia</string>
+    <string name="action_verify">Verificar</string>
+    <string name="action_scanning">Escaneando...</string>
+    <string name="action_check_now">Probar ahora</string>
+    <string name="action_copy_report">Copiar reporte</string>
+
+    <string name="profiles_title">Perfiles de red</string>
+    <string name="profile_default_home">Casa / LAN</string>
+    <string name="profile_default_tests">Laboratorio / Pruebas</string>
+
+    <string name="alert_down_http">Caída detectada (HTTP %1$d)</string>
+    <string name="alert_down_timeout">Sin respuesta (TIMEOUT)</string>
+    <string name="alert_recovered">Recuperado (%1$d ms)</string>
+
+    <string name="language_label">Idioma</string>
+    <string name="language_system">Predeterminado del sistema</string>
+    <string name="language_en">Inglés</string>
+    <string name="language_es">Español</string>
+</resources>
