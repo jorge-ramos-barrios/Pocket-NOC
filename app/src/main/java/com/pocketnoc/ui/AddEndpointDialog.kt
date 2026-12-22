@@ -1,0 +1,173 @@
+package com.pocketnoc.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.pocketnoc.model.CheckType
+
+@Composable
+fun AddEndpointDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var portText by remember { mutableStateOf("443") }
+    var group by remember { mutableStateOf("General") }
+    var checkType by remember { mutableStateOf(CheckType.TCP) }
+
+    val isValid = name.isNotBlank() &&
+        host.isNotBlank() &&
+        (portText.toIntOrNull() in 1..65535)
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = NocColors.NeonPurpleLight,
+        unfocusedBorderColor = NocColors.BorderSubtle,
+        focusedTextColor = NocColors.TextPrimary,
+        unfocusedTextColor = NocColors.TextPrimary,
+        focusedLabelColor = NocColors.NeonPurpleLight,
+        unfocusedLabelColor = NocColors.TextSecondary,
+        cursorColor = NocColors.NeonPurpleLight
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = NocColors.SurfaceDark,
+            border = BorderStroke(1.dp, NocColors.NeonPurple.copy(alpha = 0.6f))
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Nuevo Servidor",
+                    color = NocColors.TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CheckType.entries.forEach { type ->
+                        val selected = checkType == type
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                checkType = type
+                                if (portText == "443" || portText == "80") {
+                                    portText = if (type == CheckType.HTTP) "80" else "443"
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = type.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonPurple,
+                                selectedLabelColor = Color.White,
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = NocColors.BorderSubtle,
+                                selectedBorderColor = NocColors.NeonPurpleLight
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nombre (ej. Servidor DNS)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    label = { Text("IP o Dominio (ej. 8.8.8.8)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = portText,
+                        onValueChange = { portText = it.filter { c -> c.isDigit() } },
+                        label = { Text("Puerto") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    OutlinedTextField(
+                        value = group,
+                        onValueChange = { group = it },
+                        label = { Text("Grupo") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1.4f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancelar", color = NocColors.TextSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val port = portText.toIntOrNull() ?: 443
+                            val cleanGroup = group.trim().ifEmpty { "General" }
+                            onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType)
+                        },
+                        enabled = isValid,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NocColors.NeonPurple,
+                            disabledContainerColor = NocColors.SurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Guardar", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
