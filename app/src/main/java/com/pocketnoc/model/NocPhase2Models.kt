@@ -29,7 +29,7 @@ fun evaluateSeverity(
 ): HealthSeverity {
     return when (status) {
         ServiceStatus.DOWN -> HealthSeverity.CRITICAL
-        ServiceStatus.UNKNOWN -> HealthSeverity.UNKNOWN
+        ServiceStatus.CHECKING, ServiceStatus.UNKNOWN -> HealthSeverity.UNKNOWN
         ServiceStatus.UP -> {
             val ms = latencyMs ?: return HealthSeverity.OK
             when {
