@@ -3,6 +3,7 @@ package com.pocketnoc.network
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.pocketnoc.R
 import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
@@ -101,11 +102,11 @@ object NetworkMonitor {
         val caps = cm.getNetworkCapabilities(activeNetwork)
 
         val type = when {
-            caps == null -> "Sin conexión"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            else -> "Red activa"
+            caps == null -> context.getString(R.string.net_offline)
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> context.getString(R.string.net_wifi)
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> context.getString(R.string.net_cellular)
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> context.getString(R.string.net_ethernet)
+            else -> context.getString(R.string.net_active)
         }
 
         val ip = runCatching {
@@ -130,23 +131,50 @@ object NetworkMonitor {
         return LocalNetworkInfo(connectionType = type, localIp = ip)
     }
 
-    fun buildIncidentReport(endpoints: List<Endpoint>, netInfo: LocalNetworkInfo): String {
+    fun buildIncidentReport(
+        context: Context,
+        endpoints: List<Endpoint>,
+        netInfo: LocalNetworkInfo
+    ): String {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val upCount = endpoints.count { it.status == ServiceStatus.UP }
         val downCount = endpoints.count { it.status == ServiceStatus.DOWN }
 
         val sb = StringBuilder()
-        sb.appendLine("=== REPORTE POCKET NOC ===")
-        sb.appendLine("Fecha: $now")
-        sb.appendLine("Red local: ${netInfo.connectionType} (${netInfo.localIp})")
-        sb.appendLine("Resumen: $upCount Activos | $downCount Caídos | ${endpoints.size} Total")
+        sb.appendLine(context.getString(R.string.report_header))
+        sb.appendLine(context.getString(R.string.report_date, now))
+        sb.appendLine(context.getString(R.string.report_local_net, netInfo.connectionType, netInfo.localIp))
+        sb.appendLine(context.getString(R.string.report_summary, upCount, downCount, endpoints.size))
         sb.appendLine("--------------------------")
         endpoints.forEach { ep ->
             val stateText = when (ep.status) {
                 ServiceStatus.UP -> "UP (${ep.latencyMs ?: 0} ms${ep.httpCode?.let { ", HTTP $it" } ?: ""})"
                 ServiceStatus.DOWN -> "DOWN${ep.httpCode?.let { " (HTTP $it)" } ?: " (TIMEOUT)"}"
                 ServiceStatus.CHECKING -> "CHECKING"
-                ServiceStatus.UNKNOWN -> "SIN PROBAR"
+                ServiceStatus.UNKNOWN -> context.getString(R.string.report_state_unknown)
+            }
+            sb.appendLine("[${ep.group}] ${ep.name} (${ep.checkType.name} ${ep.host}:${ep.port}) -> $stateText @ ${ep.lastChecked}")
+        }
+        return sb.toString().trim()
+    }
+
+    fun buildIncidentReport(endpoints: List<Endpoint>, netInfo: LocalNetworkInfo): String {
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+        val upCount = endpoints.count { it.status == ServiceStatus.UP }
+        val downCount = endpoints.count { it.status == ServiceStatus.DOWN }
+
+        val sb = StringBuilder()
+        sb.appendLine("=== POCKET NOC REPORT ===")
+        sb.appendLine("Date: $now")
+        sb.appendLine("Local network: ${netInfo.connectionType} (${netInfo.localIp})")
+        sb.appendLine("Summary: $upCount Active | $downCount Down \vert{}${endpoints.size} Total")
+        sb.appendLine("--------------------------")
+        endpoints.forEach { ep ->
+            val stateText = when (ep.status) {
+                ServiceStatus.UP -> "UP (${ep.latencyMs ?: 0} ms${ep.httpCode?.let { ", HTTP $it" } ?: ""})"
+                ServiceStatus.DOWN -> "DOWN${ep.httpCode?.let { " (HTTP $it)" } ?: " (TIMEOUT)"}"
+                ServiceStatus.CHECKING -> "CHECKING"
+                ServiceStatus.UNKNOWN -> "UNTESTED"
             }
             sb.appendLine("[${ep.group}] ${ep.name} (${ep.checkType.name} ${ep.host}:${ep.port}) -> $stateText @ ${ep.lastChecked}")
         }

@@ -2,7 +2,6 @@ package com.pocketnoc.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,10 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,17 +24,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.pocketnoc.data.NocStorage
-import com.pocketnoc.model.AppLanguage
 import com.pocketnoc.R
+import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.AlertEvent
+import com.pocketnoc.model.AppLanguage
 import com.pocketnoc.model.AppSettings
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LocalNetworkInfo
@@ -47,6 +46,7 @@ fun HistoryTab(
     endpoints: List<Endpoint>,
     netInfo: LocalNetworkInfo
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copiedNotice by remember { mutableStateOf(false) }
 
@@ -68,13 +68,13 @@ fun HistoryTab(
         ) {
             Column {
                 Text(
-                    text = "Historial",
+                    text = stringResource(R.string.tab_history),
                     color = NocColors.TextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${allRecords.size} registros recientes",
+                    text = stringResource(R.string.history_recent_records, allRecords.size),
                     color = NocColors.TextSecondary,
                     fontSize = 13.sp
                 )
@@ -82,7 +82,7 @@ fun HistoryTab(
 
             Button(
                 onClick = {
-                    val report = NetworkMonitor.buildIncidentReport(endpoints, netInfo)
+                    val report = NetworkMonitor.buildIncidentReport(context, endpoints, netInfo)
                     clipboard.setText(AnnotatedString(report))
                     copiedNotice = true
                 },
@@ -102,7 +102,7 @@ fun HistoryTab(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (copiedNotice) "Copiado" else "Reporte",
+                    text = if (copiedNotice) stringResource(R.string.action_copied) else stringResource(R.string.action_report),
                     color = Color.White,
                     fontSize = 13.sp
                 )
@@ -113,8 +113,8 @@ fun HistoryTab(
 
         if (allRecords.isEmpty()) {
             EmptyStateCard(
-                title = "Sin historial todavía",
-                subtitle = "Ejecuta una verificación en la pestaña Monitor para registrar latencias y caídas."
+                title = stringResource(R.string.history_empty_title),
+                subtitle = stringResource(R.string.history_empty_subtitle)
             )
         } else {
             LazyColumn(
@@ -197,13 +197,13 @@ fun AlertsTab(
         ) {
             Column {
                 Text(
-                    text = "Alertas",
+                    text = stringResource(R.string.tab_alerts),
                     color = NocColors.TextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Cambios de estado detectados",
+                    text = stringResource(R.string.alerts_subtitle),
                     color = NocColors.TextSecondary,
                     fontSize = 13.sp
                 )
@@ -218,7 +218,7 @@ fun AlertsTab(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Limpiar", color = NocColors.NeonRed, fontSize = 13.sp)
+                    Text(stringResource(R.string.action_clear), color = NocColors.NeonRed, fontSize = 13.sp)
                 }
             }
         }
@@ -227,8 +227,8 @@ fun AlertsTab(
 
         if (alerts.isEmpty()) {
             EmptyStateCard(
-                title = "Sin alertas registradas",
-                subtitle = "Aquí aparecerán las caídas y recuperaciones detectadas durante el monitoreo."
+                title = stringResource(R.string.alerts_empty_title),
+                subtitle = stringResource(R.string.alerts_empty_subtitle)
             )
         } else {
             LazyColumn(
@@ -378,13 +378,13 @@ fun SettingsTab(
                 Spacer(modifier = Modifier.width(14.dp))
                 Column {
                     Text(
-                        text = "Red local: ${netInfo.connectionType}",
+                        text = stringResource(R.string.settings_local_network, netInfo.connectionType),
                         color = NocColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "IP del dispositivo: ${netInfo.localIp}",
+                        text = stringResource(R.string.settings_device_ip, netInfo.localIp),
                         color = NocColors.TextSecondary,
                         fontSize = 13.sp
                     )
@@ -400,7 +400,7 @@ fun SettingsTab(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Timeout de conexión",
+                    text = stringResource(R.string.settings_timeout_title),
                     color = NocColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -428,14 +428,15 @@ fun SettingsTab(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Auto-refresh en pantalla",
+                    text = stringResource(R.string.settings_autorefresh_title),
                     color = NocColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+                val offLabel = stringResource(R.string.settings_off)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Off", 30 to "30s", 60 to "1m", 300 to "5m").forEach { (sec, label) ->
+                    listOf(0 to offLabel, 30 to "30s", 60 to "1m", 300 to "5m").forEach { (sec, label) ->
                         val selected = settings.autoRefreshSeconds == sec
                         FilterChip(
                             selected = selected,
@@ -462,13 +463,13 @@ fun SettingsTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Alertas en segundo plano",
+                            text = stringResource(R.string.settings_bg_alerts_title),
                             color = NocColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Revisa cada 15 min con WorkManager",
+                            text = stringResource(R.string.settings_bg_alerts_subtitle),
                             color = NocColors.TextSecondary,
                             fontSize = 12.sp
                         )
@@ -495,7 +496,7 @@ fun SettingsTab(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Respaldo de configuración (JSON)",
+                    text = stringResource(R.string.settings_backup_title),
                     color = NocColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
@@ -509,7 +510,7 @@ fun SettingsTab(
                         onClick = {
                             val json = storage.exportConfigJson(endpoints)
                             clipboard.setText(AnnotatedString(json))
-                            statusMessage = "JSON copiado al portapapeles"
+                            statusMessage = context.getString(R.string.settings_json_copied)
                         },
                         border = BorderStroke(1.dp, NocColors.NeonPurpleLight),
                         shape = RoundedCornerShape(10.dp),

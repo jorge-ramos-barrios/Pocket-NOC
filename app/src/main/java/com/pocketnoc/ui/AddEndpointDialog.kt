@@ -8,11 +8,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.pocketnoc.R
 import com.pocketnoc.model.CheckType
 
 @Composable
@@ -48,7 +50,7 @@ fun AddEndpointDialog(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "Nuevo Servidor",
+                    text = stringResource(R.string.add_server_title),
                     color = NocColors.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
@@ -98,7 +100,7 @@ fun AddEndpointDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nombre (ej. Servidor DNS)") },
+                    label = { Text(stringResource(R.string.add_name_label)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -109,7 +111,7 @@ fun AddEndpointDialog(
                 OutlinedTextField(
                     value = host,
                     onValueChange = { host = it },
-                    label = { Text("IP o Dominio (ej. 8.8.8.8)") },
+                    label = { Text(stringResource(R.string.add_host_label)) },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
@@ -124,7 +126,7 @@ fun AddEndpointDialog(
                     OutlinedTextField(
                         value = portText,
                         onValueChange = { portText = it.filter { c -> c.isDigit() } },
-                        label = { Text("Puerto") },
+                        label = { Text(stringResource(R.string.add_port_label)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         colors = fieldColors,
@@ -134,7 +136,7 @@ fun AddEndpointDialog(
                     OutlinedTextField(
                         value = group,
                         onValueChange = { group = it },
-                        label = { Text("Grupo") },
+                        label = { Text(stringResource(R.string.add_group_label)) },
                         singleLine = true,
                         colors = fieldColors,
                         modifier = Modifier.weight(1.4f)
@@ -148,7 +150,7 @@ fun AddEndpointDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancelar", color = NocColors.TextSecondary)
+                        Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -164,7 +166,7 @@ fun AddEndpointDialog(
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Guardar", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.action_save), color = Color.White, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

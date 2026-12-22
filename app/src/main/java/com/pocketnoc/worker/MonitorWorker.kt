@@ -13,10 +13,12 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.network.NetworkMonitor
+import com.pocketnoc.ui.wrapLanguageContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,6 +31,7 @@ class MonitorWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val localizedCtx = wrapLanguageContext(applicationContext)
         val storage = NocStorage(applicationContext)
         val settings = storage.loadSettings()
         val currentEndpoints = storage.loadEndpoints()
@@ -41,7 +44,9 @@ class MonitorWorker(
             val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
 
             if (ep.status != ServiceStatus.DOWN && checked.status == ServiceStatus.DOWN) {
-                val msg = checked.httpCode?.let { "Caída detectada (HTTP $it)" } ?: "Sin respuesta (TIMEOUT)"
+                val msg = checked.httpCode?.let {
+                    localizedCtx.getString(R.string.alert_down_http, it)
+                } ?: localizedCtx.getString(R.string.alert_down_timeout)
                 alerts.add(
                     0,
                     AlertEvent(
@@ -53,9 +58,13 @@ class MonitorWorker(
                         isDown = true
                     )
                 )
-                sendNotification("Nodo caído: ${checked.name}", "${checked.host}:${checked.port} — $msg")
+                sendNotification(
+                    localizedCtx,
+                    localizedCtx.getString(R.string.notif_node_down, checked.name),
+                    "${checked.host}:${checked.port} —$msg"
+                )
             } else if (ep.status == ServiceStatus.DOWN && checked.status == ServiceStatus.UP) {
-                val msg = "Recuperado (${checked.latencyMs ?: 0} ms)"
+                val msg = localizedCtx.getString(R.string.alert_recovered, checked.latencyMs ?: 0L)
                 alerts.add(
                     0,
                     AlertEvent(
@@ -67,7 +76,11 @@ class MonitorWorker(
                         isDown = false
                     )
                 )
-                sendNotification("Nodo recuperado: ${checked.name}", "${checked.host}:${checked.port} — $msg")
+                sendNotification(
+                    localizedCtx,
+                    localizedCtx.getString(R.string.notif_node_recovered, checked.name),
+                    "${checked.host}:${checked.port} —$msg"
+                )
             }
 
             checked
@@ -78,7 +91,7 @@ class MonitorWorker(
         return Result.success()
     }
 
-    private fun sendNotification(title: String, content: String) {
+    private fun sendNotification(localizedCtx: Context, title: String, content: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 applicationContext,
@@ -90,7 +103,7 @@ class MonitorWorker(
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Alertas Pocket NOC",
+            localizedCtx.getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         )
         manager.createNotificationChannel(channel)

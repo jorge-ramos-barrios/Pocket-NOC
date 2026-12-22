@@ -56,6 +56,8 @@ private enum class NavTab(val labelRes: Int, val icon: ImageVector) {
     SETTINGS(R.string.tab_settings, Icons.Outlined.Settings)
 }
 
+private const val ALL_GROUPS_KEY = "__ALL__"
+
 @Composable
 fun PocketNocApp(storage: NocStorage) {
     val context = LocalContext.current
@@ -63,7 +65,7 @@ fun PocketNocApp(storage: NocStorage) {
 
     fun safeNetInfo(): LocalNetworkInfo {
         return runCatching { NetworkMonitor.getLocalNetworkInfo(context) }
-            .getOrDefault(LocalNetworkInfo(connectionType = "Red activa", localIp = "N/A"))
+            .getOrDefault(LocalNetworkInfo(connectionType = context.getString(R.string.net_active), localIp = "N/A"))
     }
 
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
@@ -75,12 +77,12 @@ fun PocketNocApp(storage: NocStorage) {
     var isScanning by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedEndpointId by remember { mutableStateOf<String?>(null) }
-    var selectedGroup by remember { mutableStateOf("Todos") }
+    var selectedGroup by remember { mutableStateOf(ALL_GROUPS_KEY) }
 
     fun recordTransitionAlert(previous: Endpoint, updated: Endpoint, currentAlerts: MutableList<AlertEvent>) {
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
         if (previous.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
-            val msg = updated.httpCode?.let { "Caída detectada (HTTP $it)" } ?: "Sin respuesta (TIMEOUT)"
+            val msg = updated.httpCode?.let { context.getString(R.string.alert_down_http, it) } ?: context.getString(R.string.alert_down_timeout)
             currentAlerts.add(
                 0,
                 AlertEvent(
@@ -99,7 +101,7 @@ fun PocketNocApp(storage: NocStorage) {
                     id = UUID.randomUUID().toString(),
                     endpointName = updated.name,
                     hostInfo = "${updated.host}:${updated.port}",
-                    message = "Recuperado (${updated.latencyMs ?: 0} ms)",
+                    message = context.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
                     timestamp = now,
                     isDown = false
                 )
@@ -349,10 +351,10 @@ private fun MonitorTabContent(
     val avgLatency = if (latencies.isNotEmpty()) "${latencies.average().toLong()} ms" else "-- ms"
 
     val groups = remember(endpoints) {
-        listOf("Todos") + endpoints.map { it.group }.distinct()
+        listOf(ALL_GROUPS_KEY) + endpoints.map { it.group }.distinct()
     }
     val filtered = remember(endpoints, selectedGroup) {
-        if (selectedGroup == "Todos" || selectedGroup !in groups) endpoints
+        if (selectedGroup == ALL_GROUPS_KEY || selectedGroup !in groups) endpoints
         else endpoints.filter { it.group == selectedGroup }
     }
 
@@ -377,7 +379,7 @@ private fun MonitorTabContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Monitor de disponibilidad",
+                        text = stringResource(R.string.monitor_subtitle),
                         color = NocColors.TextSecondary,
                         fontSize = 12.sp
                     )
@@ -395,7 +397,7 @@ private fun MonitorTabContent(
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = if (isScanning) "Escaneando..." else "Verificar",
+                    text = if (isScanning) stringResource(R.string.action_scanning) else stringResource(R.string.action_verify),
                     color = if (endpoints.isNotEmpty()) Color.White else NocColors.TextMuted,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp
@@ -411,7 +413,7 @@ private fun MonitorTabContent(
         ) {
             KpiCard(
                 value = "$activeCount",
-                label = "Activos",
+                label = stringResource(R.string.status_active),
                 bgColor = NocColors.GreenTintBg,
                 borderColor = NocColors.NeonGreen.copy(alpha = 0.4f),
                 dotColor = NocColors.NeonGreen,
@@ -419,7 +421,7 @@ private fun MonitorTabContent(
             )
             KpiCard(
                 value = "$downCount",
-                label = if (downCount == 1) "Caído" else "Caídos",
+                label = if (downCount == 1) stringResource(R.string.status_down) else stringResource(R.string.status_downs),
                 bgColor = NocColors.RedTintBg,
                 borderColor = NocColors.NeonRed.copy(alpha = 0.4f),
                 dotColor = NocColors.NeonRed,
@@ -427,7 +429,7 @@ private fun MonitorTabContent(
             )
             KpiLatencyCard(
                 value = avgLatency,
-                label = "Latencia",
+                label = stringResource(R.string.status_latency),
                 modifier = Modifier.weight(1.15f)
             )
         }
@@ -440,7 +442,7 @@ private fun MonitorTabContent(
                     FilterChip(
                         selected = isSelected,
                         onClick = { onSelectGroup(grp) },
-                        label = { Text(grp, fontSize = 12.sp) },
+                        label = { Text(if (grp == ALL_GROUPS_KEY) stringResource(R.string.filter_all) else grp, fontSize = 12.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = NocColors.NeonPurple,
                             selectedLabelColor = Color.White,
@@ -462,8 +464,8 @@ private fun MonitorTabContent(
 
         if (endpoints.isEmpty()) {
             EmptyStateCard(
-                title = "Sin servidores configurados",
-                subtitle = "Toca el botón + para agregar tu primera IP, dominio o servicio TCP/HTTP."
+                title = stringResource(R.string.empty_servers_title),
+                subtitle = stringResource(R.string.empty_servers_subtitle)
             )
         } else {
             LazyColumn(
@@ -667,7 +669,7 @@ private fun EndpointCard(
                         ServiceStatus.UP -> "${endpoint.latencyMs ?: 0} ms"
                         ServiceStatus.DOWN -> endpoint.httpCode?.let { "HTTP $it" } ?: "TIMEOUT"
                         ServiceStatus.CHECKING -> "..."
-                        ServiceStatus.UNKNOWN -> "LISTO"
+                        ServiceStatus.UNKNOWN -> stringResource(R.string.status_ready)
                     },
                     color = statusColor,
                     fontSize = 15.sp,

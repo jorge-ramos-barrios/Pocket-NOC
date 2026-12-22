@@ -6,38 +6,60 @@
     <string name="tab_alerts">Alertas</string>
     <string name="tab_settings">Ajustes</string>
 
+    <string name="monitor_subtitle">Monitor de disponibilidad</string>
     <string name="status_active">Activos</string>
     <string name="status_up">En línea</string>
     <string name="status_down">Caído</string>
     <string name="status_downs">Caídos</string>
     <string name="status_checking">Verificando</string>
     <string name="status_unknown">Sin datos</string>
+    <string name="status_ready">LISTO</string>
     <string name="status_latency">Latencia</string>
     <string name="filter_all">Todos</string>
 
+    <string name="empty_servers_title">Sin servidores configurados</string>
+    <string name="empty_servers_subtitle">Toca el botón + para agregar tu primera IP, dominio o servicio TCP/HTTP.</string>
+
     <string name="action_verify">Verificar</string>
     <string name="action_scanning">Escaneando...</string>
-    <string name="action_check_now">Probar ahora</string>
-    <string name="action_copy_report">Copiar reporte</string>
+    <string name="action_report">Reporte</string>
+    <string name="action_copied">Copiado</string>
+    <string name="action_clear">Limpiar</string>
     <string name="action_export">Exportar</string>
     <string name="action_import">Importar</string>
-    <string name="action_export_csv">Exportar CSV</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_save">Guardar</string>
+    <string name="action_test">Probar</string>
+    <string name="action_testing">Probando...</string>
+    <string name="action_copy">Copiar</string>
+    <string name="action_ok">OK</string>
+    <string name="action_check_now">Probar ahora</string>
+    <string name="action_copy_report">Copiar reporte</string>
+    <string name="action_export_csv">Exportar CSV</string>
 
-    <string name="profiles_title">Perfiles de red</string>
-    <string name="profile_default_home">Casa / LAN</string>
-    <string name="profile_default_tests">Laboratorio / Pruebas</string>
+    <string name="history_recent_records">%1$d registros recientes</string>
+    <string name="history_empty_title">Sin historial todavía</string>
+    <string name="history_empty_subtitle">Ejecuta una verificación en la pestaña Monitor para registrar latencias y caídas.</string>
 
-    <string name="alert_down_http">Caída detectada (HTTP %1$d)</string>
-    <string name="alert_down_timeout">Sin respuesta (TIMEOUT)</string>
-    <string name="alert_recovered">Recuperado (%1$d ms)</string>
+    <string name="alerts_subtitle">Cambios de estado detectados</string>
+    <string name="alerts_empty_title">Sin alertas registradas</string>
+    <string name="alerts_empty_subtitle">Aquí aparecerán las caídas y recuperaciones detectadas durante el monitoreo.</string>
 
     <string name="language_label">Idioma</string>
     <string name="language_subtitle">Inglés por defecto. Cámbialo cuando quieras.</string>
     <string name="language_system">Sistema</string>
     <string name="language_en">Inglés</string>
     <string name="language_es">Español</string>
+
+    <string name="settings_local_network">Red local: %1$s</string>
+    <string name="settings_device_ip">IP del dispositivo: %1$s</string>
+    <string name="settings_timeout_title">Tiempo de espera (Timeout)</string>
+    <string name="settings_autorefresh_title">Actualización automática en pantalla</string>
+    <string name="settings_off">Apagado</string>
+    <string name="settings_bg_alerts_title">Alertas en segundo plano</string>
+    <string name="settings_bg_alerts_subtitle">Revisa cada 15 min con WorkManager</string>
+    <string name="settings_backup_title">Respaldo de configuración (JSON)</string>
+    <string name="settings_json_copied">JSON copiado al portapapeles</string>
 
     <string name="about_title">Aplicación</string>
     <string name="app_version_label">Versión instalada</string>
@@ -47,6 +69,46 @@
     <string name="import_invalid_json">Formato JSON inválido</string>
     <string name="import_success_count">%1$d nodos importados</string>
 
+    <string name="add_server_title">Nuevo Servidor</string>
+    <string name="add_name_label">Nombre (ej. Servidor DNS)</string>
+    <string name="add_host_label">IP o Dominio (ej. 8.8.8.8)</string>
+    <string name="add_port_label">Puerto</string>
+    <string name="add_group_label">Grupo</string>
+
+    <string name="detail_chart_empty">Ejecuta una verificación para graficar cambios</string>
+    <string name="metric_uptime">Disponibilidad</string>
+    <string name="metric_average">Promedio</string>
+    <string name="metric_min_max">Mín / Máx</string>
+    <string name="metric_downs">Caídas</string>
+    <string name="detail_summary_node">Nodo: %1$s [\%2$s]</string>
+    <string name="detail_summary_target">Destino: %1$s %2$s:\%3$d</string>
+    <string name="detail_summary_status">Estado actual: %1$s (\%2$s)</string>
+    <string name="detail_summary_stats">Disponibilidad: %1$d%% | Promedio: %2$s \vert{} Caídas: \%3$d</string>
+    <string name="detail_summary_last">Última prueba: %1$s</string>
+
+    <string name="net_offline">Sin conexión</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_cellular">Datos móviles</string>
+    <string name="net_ethernet">Ethernet</string>
+    <string name="net_active">Red activa</string>
+
+    <string name="report_header">=== REPORTE POCKET NOC ===</string>
+    <string name="report_date">Fecha: %1$s</string>
+    <string name="report_local_net">Red local: %1$s (\%2$s)</string>
+    <string name="report_summary">Resumen: %1$d Activos | %2$d Caídos \vert{} \%3$d Total</string>
+    <string name="report_state_unknown">SIN PROBAR</string>
+
+    <string name="alert_down_http">Caída detectada (HTTP %1$d)</string>
+    <string name="alert_down_timeout">Sin respuesta (TIMEOUT)</string>
+    <string name="alert_recovered">Recuperado (%1$d ms)</string>
+
+    <string name="notif_channel_name">Alertas Pocket NOC</string>
+    <string name="notif_node_down">Nodo caído: %1$s</string>
+    <string name="notif_node_recovered">Nodo recuperado: %1$s</string>
+
+    <string name="profiles_title">Perfiles de red</string>
+    <string name="profile_default_home">Casa / LAN</string>
+    <string name="profile_default_tests">Laboratorio / Pruebas</string>
     <string name="severity_ok">Óptimo</string>
     <string name="severity_warning">Latencia alta</string>
     <string name="severity_critical">Crítico</string>

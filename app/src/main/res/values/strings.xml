@@ -6,38 +6,60 @@
     <string name="tab_alerts">Alerts</string>
     <string name="tab_settings">Settings</string>
 
+    <string name="monitor_subtitle">Availability monitor</string>
     <string name="status_active">Active</string>
     <string name="status_up">Online</string>
     <string name="status_down">Down</string>
     <string name="status_downs">Down</string>
     <string name="status_checking">Checking</string>
     <string name="status_unknown">Unknown</string>
+    <string name="status_ready">READY</string>
     <string name="status_latency">Latency</string>
     <string name="filter_all">All</string>
 
+    <string name="empty_servers_title">No servers configured</string>
+    <string name="empty_servers_subtitle">Tap the + button to add your first IP, domain, or TCP/HTTP service.</string>
+
     <string name="action_verify">Verify</string>
     <string name="action_scanning">Scanning...</string>
-    <string name="action_check_now">Check now</string>
-    <string name="action_copy_report">Copy report</string>
+    <string name="action_report">Report</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_clear">Clear</string>
     <string name="action_export">Export</string>
     <string name="action_import">Import</string>
-    <string name="action_export_csv">Export CSV</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_save">Save</string>
+    <string name="action_test">Test</string>
+    <string name="action_testing">Testing...</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_ok">OK</string>
+    <string name="action_check_now">Check now</string>
+    <string name="action_copy_report">Copy report</string>
+    <string name="action_export_csv">Export CSV</string>
 
-    <string name="profiles_title">Network profiles</string>
-    <string name="profile_default_home">Home / LAN</string>
-    <string name="profile_default_tests">Lab / Tests</string>
+    <string name="history_recent_records">%1$d recent records</string>
+    <string name="history_empty_title">No history yet</string>
+    <string name="history_empty_subtitle">Run a check in the Monitor tab to record latencies and outages.</string>
 
-    <string name="alert_down_http">Downtime detected (HTTP %1$d)</string>
-    <string name="alert_down_timeout">No response (TIMEOUT)</string>
-    <string name="alert_recovered">Recovered (%1$d ms)</string>
+    <string name="alerts_subtitle">Detected status changes</string>
+    <string name="alerts_empty_title">No alerts recorded</string>
+    <string name="alerts_empty_subtitle">Outages and recoveries detected during monitoring will appear here.</string>
 
     <string name="language_label">Language</string>
     <string name="language_subtitle">Default is English. Switch anytime.</string>
     <string name="language_system">System</string>
     <string name="language_en">English</string>
     <string name="language_es">Spanish</string>
+
+    <string name="settings_local_network">Local network: %1$s</string>
+    <string name="settings_device_ip">Device IP: %1$s</string>
+    <string name="settings_timeout_title">Connection timeout</string>
+    <string name="settings_autorefresh_title">On-screen auto-refresh</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_bg_alerts_title">Background alerts</string>
+    <string name="settings_bg_alerts_subtitle">Checks every 15 min with WorkManager</string>
+    <string name="settings_backup_title">Configuration backup (JSON)</string>
+    <string name="settings_json_copied">JSON copied to clipboard</string>
 
     <string name="about_title">Application</string>
     <string name="app_version_label">Installed version</string>
@@ -47,6 +69,46 @@
     <string name="import_invalid_json">Invalid JSON format</string>
     <string name="import_success_count">%1$d nodes imported</string>
 
+    <string name="add_server_title">New Server</string>
+    <string name="add_name_label">Name (e.g., DNS Server)</string>
+    <string name="add_host_label">IP or Domain (e.g., 8.8.8.8)</string>
+    <string name="add_port_label">Port</string>
+    <string name="add_group_label">Group</string>
+
+    <string name="detail_chart_empty">Run a check to plot latency history</string>
+    <string name="metric_uptime">Uptime</string>
+    <string name="metric_average">Average</string>
+    <string name="metric_min_max">Min / Max</string>
+    <string name="metric_downs">Outages</string>
+    <string name="detail_summary_node">Node: %1$s [\%2$s]</string>
+    <string name="detail_summary_target">Target: %1$s %2$s:\%3$d</string>
+    <string name="detail_summary_status">Current status: %1$s (\%2$s)</string>
+    <string name="detail_summary_stats">Uptime: %1$d%% | Average: %2$s \vert{} Outages: \%3$d</string>
+    <string name="detail_summary_last">Last check: %1$s</string>
+
+    <string name="net_offline">Offline</string>
+    <string name="net_wifi">Wi-Fi</string>
+    <string name="net_cellular">Mobile data</string>
+    <string name="net_ethernet">Ethernet</string>
+    <string name="net_active">Active network</string>
+
+    <string name="report_header">=== POCKET NOC REPORT ===</string>
+    <string name="report_date">Date: %1$s</string>
+    <string name="report_local_net">Local network: %1$s (\%2$s)</string>
+    <string name="report_summary">Summary: %1$d Active | %2$d Down \vert{} \%3$d Total</string>
+    <string name="report_state_unknown">UNTESTED</string>
+
+    <string name="alert_down_http">Downtime detected (HTTP %1$d)</string>
+    <string name="alert_down_timeout">No response (TIMEOUT)</string>
+    <string name="alert_recovered">Recovered (%1$d ms)</string>
+
+    <string name="notif_channel_name">Pocket NOC Alerts</string>
+    <string name="notif_node_down">Node down: %1$s</string>
+    <string name="notif_node_recovered">Node recovered: %1$s</string>
+
+    <string name="profiles_title">Network profiles</string>
+    <string name="profile_default_home">Home / LAN</string>
+    <string name="profile_default_tests">Lab / Tests</string>
     <string name="severity_ok">Healthy</string>
     <string name="severity_warning">High latency</string>
     <string name="severity_critical">Critical</string>

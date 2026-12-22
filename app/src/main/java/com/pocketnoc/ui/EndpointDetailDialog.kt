@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.pocketnoc.R
 import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.ServiceStatus
@@ -41,6 +44,7 @@ fun EndpointDetailDialog(
     onCheckSingle: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
@@ -129,7 +133,7 @@ fun EndpointDetailDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Ejecuta una verificación para graficar cambios",
+                                text = stringResource(R.string.detail_chart_empty),
                                 color = NocColors.TextMuted,
                                 fontSize = 12.sp
                             )
@@ -151,25 +155,25 @@ fun EndpointDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MetricBox(
-                        label = "Uptime",
+                        label = stringResource(R.string.metric_uptime),
                         value = if (history.isEmpty()) "--" else "$uptimePct%",
                         valueColor = if (uptimePct >= 90 || history.isEmpty()) NocColors.NeonGreen else NocColors.NeonRed,
                         modifier = Modifier.weight(1f)
                     )
                     MetricBox(
-                        label = "Promedio",
+                        label = stringResource(R.string.metric_average),
                         value = avgLat?.let { "$it ms" } ?: "--",
                         valueColor = NocColors.NeonBlue,
                         modifier = Modifier.weight(1f)
                     )
                     MetricBox(
-                        label = "Mín / Máx",
+                        label = stringResource(R.string.metric_min_max),
                         value = if (minLat != null && maxLat != null) "$minLat / $maxLat" else "--",
                         valueColor = NocColors.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     MetricBox(
-                        label = "Caídas",
+                        label = stringResource(R.string.metric_downs),
                         value = "$downCount",
                         valueColor = if (downCount == 0) NocColors.TextPrimary else NocColors.NeonRed,
                         modifier = Modifier.weight(1f)
@@ -200,7 +204,7 @@ fun EndpointDetailDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isChecking) "Probando..." else "Probar",
+                            text = if (isChecking) stringResource(R.string.action_testing) else stringResource(R.string.action_test),
                             color = Color.White,
                             fontSize = 13.sp
                         )
@@ -211,11 +215,11 @@ fun EndpointDetailDialog(
                             val latencyText = endpoint.latencyMs?.let { "$it ms" } ?: "TIMEOUT"
                             val avgText = avgLat?.let { "$it ms" } ?: "N/A"
                             val summary = buildString {
-                                appendLine("Nodo: " + endpoint.name + " [" + endpoint.group + "]")
-                                appendLine("Destino: " + endpoint.checkType.name + " " + endpoint.host + ":" + endpoint.port)
-                                appendLine("Estado actual: " + endpoint.status.name + " (" + latencyText + ")")
-                                appendLine("Uptime: " + uptimePct + "% | Promedio: " + avgText + " | Caídas: " + downCount)
-                                appendLine("Última prueba: " + endpoint.lastChecked)
+                                appendLine(context.getString(R.string.detail_summary_node, endpoint.name, endpoint.group))
+                                appendLine(context.getString(R.string.detail_summary_target, endpoint.checkType.name, endpoint.host, endpoint.port))
+                                appendLine(context.getString(R.string.detail_summary_status, endpoint.status.name, latencyText))
+                                appendLine(context.getString(R.string.detail_summary_stats, uptimePct, avgText, downCount))
+                                appendLine(context.getString(R.string.detail_summary_last, endpoint.lastChecked))
                             }.trim()
                             clipboard.setText(AnnotatedString(summary))
                             copied = true
@@ -231,7 +235,7 @@ fun EndpointDetailDialog(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (copied) "OK" else "Copiar",
+                            text = if (copied) stringResource(R.string.action_ok) else stringResource(R.string.action_copy),
                             color = NocColors.TextPrimary,
                             fontSize = 13.sp
                         )
