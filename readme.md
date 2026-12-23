@@ -2,7 +2,7 @@
 
 Aplicación móvil desarrollada en **Kotlin y Jetpack Compose (Material 3)** para el monitoreo de disponibilidad y latencia de red desde Android (**TCP/HTTP/HTTPS**), con chequeos periódicos en segundo plano mediante **WorkManager**, widget oscuro de pantalla de inicio, persistencia local en JSON y suite integrada de diagnóstico en campo (**Toolbox**).
 
-> **Nota de portafolio:** Repositorio completamente sanitizado. No contiene direcciones IP productivas, credenciales ni llaves de firma. El keystore (`pocket-noc.jks`) y sus credenciales se inyectan exclusivamente en tiempo de compilación mediante variables de entorno/secretos en GitHub Actions. Las plantillas rápidas (`DefaultNocTemplates`) utilizan únicamente DNS públicos (`1.1.1.1`, `8.8.8.8`) e IPs privadas genéricas de ejemplo (`192.168.1.x`), y las vistas previas en `docs/assets/` son mockups vectoriales con datos de demostración. *(Proyecto desarrollado con apoyo de IA bajo mi especificación, dirección y validación funcional).*
+> **Nota de portafolio:** Repositorio completamente sanitizado. No contiene direcciones IP productivas, credenciales ni llaves de firma. El keystore (`pocket-noc.jks`) y sus credenciales se inyectan exclusivamente en tiempo de compilación mediante variables de entorno/secretos en GitHub Actions. Las plantillas rápidas (`DefaultNocTemplates`) utilizan únicamente DNS públicos (`1.1.1.1`, `8.8.8.8`) e IPs privadas genéricas de ejemplo (`192.168.1.x`). *(Proyecto desarrollado con apoyo de IA bajo mi especificación, dirección y validación funcional).*
 
 ## Arquitectura Visual
 
@@ -17,15 +17,17 @@ flowchart LR
     UI --> WIDGET
 ```
 
-### Vista previa de interfaz (Mockups vectoriales)
+### Vista previa de interfaz
 
-| Monitor Principal | Herramientas (Toolbox) | Ajustes y Umbrales |
+<p align="center"> <img src="docs/assets/logo-shield.png" alt="Pocket NOC Logo" width="120" /> </p>
+
+| Monitor Principal | Detalle y Gráfica | Herramientas (Toolbox) |
 | :---: | :---: | :---: |
-| ![Monitor Principal](docs/assets/monitor_dashboard.svg) | ![Herramientas](docs/assets/tools_toolbox.svg) | ![Ajustes](docs/assets/ajustes_umbrales.svg) |
+| ![Monitor Principal](docs/assets/screen-monitor.jpg) | ![Detalle y Gráfica](docs/assets/screen-detail.jpg) | ![Herramientas](docs/assets/screen-tools.jpg) |
 
-| Widget de Pantalla de Inicio |
-| :---: |
-| ![Widget de Pantalla de Inicio](docs/assets/widget_home.svg) |
+| Animación de Latencia en Vivo | Widget de Pantalla de Inicio |
+| :---: | :---: |
+| ![Animación de Latencia](docs/assets/anim-chart.gif) | ![Widget de Pantalla de Inicio](docs/assets/widget-preview.jpg) |
 
 ## Estructura del Repositorio
 
@@ -53,7 +55,7 @@ Pocket-NOC/
 │           ├── values-es/       # strings.xml (ES)
 │           └── xml/             # file_paths.xml, pocket_noc_widget_info.xml y locales_config.xml
 ├── docs/
-│   └── assets/                  # Mockups SVG sanitizados de la interfaz oscura
+│   └── assets/                  # Capturas, logo, widget y animación de interfaz oscura
 ├── build.gradle.kts
 ├── gradle.properties
 ├── settings.gradle.kts
@@ -74,6 +76,7 @@ Pocket-NOC/
 Requisitos: **JDK 17**, **Android SDK** y **Gradle** (o compilación directa mediante el flujo de GitHub Actions en `.github/workflows/android-ci.yml`).
 
 1. Clona el repositorio y compila el APK de depuración:
+
    ```bash
    gradle assembleDebug
    ```
