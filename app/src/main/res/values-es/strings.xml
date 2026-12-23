@@ -286,4 +286,49 @@
     <string name="settings_webhook_missing_chat">Ingresa un Chat ID de Telegram</string>
     <string name="webhook_test_title">Alerta de prueba Pocket NOC</string>
     <string name="webhook_test_body">La integración de webhook está activa y lista para reportar eventos de nodos.</string>
+    <string name="tool_ping">Ping vivo</string>
+    <string name="tool_dns">DNS</string>
+    <string name="tool_cidr">CIDR</string>
+
+    <string name="ping_title">Ping continuo en vivo</string>
+    <string name="ping_subtitle">Latencia, jitter y pérdida en tiempo real</string>
+    <string name="ping_host_label">IP o dominio destino</string>
+    <string name="ping_port_label">Puerto TCP (opcional, vacío = ICMP)</string>
+    <string name="ping_start_action">Iniciar Ping</string>
+    <string name="ping_stop_action">Detener</string>
+    <string name="ping_sent_label">ENVIADOS</string>
+    <string name="ping_avg_label">PROM</string>
+    <string name="ping_jitter_label">JITTER</string>
+    <string name="ping_loss_label">PÉRDIDA</string>
+    <string name="ping_min_max">Mín: %1$s • Máx: \%2$s</string>
+    <string name="ping_empty_hint">Inicia un ping en vivo para ver latencia y pérdida segundo a segundo.</string>
+    <string name="ping_invalid_host">Ingresa un host o IP válido</string>
+
+    <string name="dns_title">Consulta DNS (DoH)</string>
+    <string name="dns_subtitle">Resuelve registros vía Cloudflare / Google DoH</string>
+    <string name="dns_domain_label">Dominio (ej. ejemplo.com)</string>
+    <string name="dns_query_action">Consultar DNS</string>
+    <string name="dns_querying">Resolviendo...</string>
+    <string name="dns_empty_hint">No se encontraron registros para esta consulta.</string>
+    <string name="dns_error">Error al consultar DNS</string>
+    <string name="dns_ttl_label">TTL %1$ds</string>
+
+    <string name="cidr_title">Calculadora de subredes (CIDR)</string>
+    <string name="cidr_subtitle">Cálculo IPv4 100% sin conexión</string>
+    <string name="cidr_input_label">IPv4 / Prefijo (ej. 192.168.10.1/24)</string>
+    <string name="cidr_invalid">CIDR IPv4 inválido (usa a.b.c.d/0-32)</string>
+    <string name="cidr_network">Red</string>
+    <string name="cidr_broadcast">Broadcast</string>
+    <string name="cidr_netmask">Máscara</string>
+    <string name="cidr_wildcard">Wildcard</string>
+    <string name="cidr_first_host">Primer host</string>
+    <string name="cidr_last_host">Último host</string>
+    <string name="cidr_usable_hosts">Hosts útiles</string>
+    <string name="cidr_total_ips">Total IPs</string>
+    <string name="cidr_scope">Alcance</string>
+    <string name="cidr_scope_private">Privada (RFC 1918)</string>
+    <string name="cidr_scope_loopback">Loopback</string>
+    <string name="cidr_scope_link_local">Enlace local</string>
+    <string name="cidr_scope_cgnat">CGNAT (RFC 6598)</string>
+    <string name="cidr_scope_public">Pública</string>
 </resources>

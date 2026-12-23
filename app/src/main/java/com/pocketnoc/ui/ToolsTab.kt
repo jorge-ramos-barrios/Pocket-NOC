@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,9 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
@@ -27,14 +31,21 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -53,7 +64,9 @@ import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.LocalNetworkInfo
+import com.pocketnoc.network.DnsRecordResult
 import com.pocketnoc.network.LanHostResult
+import com.pocketnoc.network.LivePingSample
 import com.pocketnoc.network.NetworkTools
 import com.pocketnoc.network.PortScanResult
 import com.pocketnoc.network.SslCertInfo
@@ -61,13 +74,21 @@ import com.pocketnoc.network.WolDevice
 import com.pocketnoc.network.loadWolDevices
 import com.pocketnoc.network.saveWolDevices
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 private enum class NetworkToolSection(val labelRes: Int, val icon: ImageVector) {
     LAN(R.string.tool_lan, Icons.Outlined.Router),
+    PING(R.string.tool_ping, Icons.Outlined.Speed),
     PORTS(R.string.tool_ports, Icons.Outlined.Search),
+    DNS(R.string.tool_dns, Icons.Outlined.Dns),
     SSL(R.string.tool_ssl, Icons.Outlined.Security),
+    CIDR(R.string.tool_cidr, Icons.Outlined.Calculate),
     WOL(R.string.tool_wol, Icons.Outlined.PowerSettingsNew)
 }
 
@@ -104,11 +125,25 @@ fun ToolsTab(
     var lanError by remember { mutableStateOf<String?>(null) }
     var lanJob by remember { mutableStateOf<Job?>(null) }
 
+    var pingHostInput by remember { mutableStateOf("1.1.1.1") }
+    var pingPortInput by remember { mutableStateOf("") }
+    var isPinging by remember { mutableStateOf(false) }
+    var pingSamples by remember { mutableStateOf<List<LivePingSample>>(emptyList()) }
+    var pingError by remember { mutableStateOf<String?>(null) }
+    var pingJob by remember { mutableStateOf<Job?>(null) }
+
     var portTargetHost by remember { mutableStateOf("$defaultSubnet.1") }
     var portsInput by remember { mutableStateOf("22, 53, 80, 443, 445, 554, 3389, 8080") }
     var isPortScanning by remember { mutableStateOf(false) }
     var portResults by remember { mutableStateOf<List<PortScanResult>>(emptyList()) }
     var portError by remember { mutableStateOf<String?>(null) }
+
+    var dnsDomainInput by remember { mutableStateOf("cloudflare.com") }
+    var dnsRecordType by remember { mutableStateOf("A") }
+    var isQueryingDns by remember { mutableStateOf(false) }
+    var dnsResults by remember { mutableStateOf<List<DnsRecordResult>>(emptyList()) }
+    var dnsHasQueried by remember { mutableStateOf(false) }
+    var dnsError by remember { mutableStateOf<String?>(null) }
 
     var publicIp by remember { mutableStateOf<String?>(null) }
     var isFetchingPublicIp by remember { mutableStateOf(false) }
@@ -116,6 +151,8 @@ fun ToolsTab(
     var isCheckingSsl by remember { mutableStateOf(false) }
     var sslResult by remember { mutableStateOf<SslCertInfo?>(null) }
     var sslError by remember { mutableStateOf<String?>(null) }
+
+    var cidrInput by remember { mutableStateOf("$defaultSubnet.1/24") }
 
     var wolName by remember { mutableStateOf("") }
     var wolMac by remember { mutableStateOf("") }
@@ -133,7 +170,10 @@ fun ToolsTab(
     }
 
     DisposableEffect(Unit) {
-        onDispose { lanJob?.cancel() }
+        onDispose {
+            lanJob?.cancel()
+            pingJob?.cancel()
+        }
     }
 
     val animatedLanProgress by animateFloatAsState(
@@ -600,6 +640,328 @@ fun ToolsTab(
                     }
                 }
 
+                NetworkToolSection.PING -> {
+                    item(key = "ping_controls") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        PulsingStatusDot(
+                                            color = if (isPinging) NocColors.NeonMint else NocColors.NeonPurpleLight,
+                                            isPulsing = isPinging,
+                                            dotSize = 8.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = stringResource(R.string.ping_title),
+                                                color = NocColors.TextPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.ping_subtitle),
+                                                color = NocColors.TextSecondary,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                OutlinedTextField(
+                                    value = pingHostInput,
+                                    onValueChange = {
+                                        pingHostInput = it
+                                        pingError = null
+                                    },
+                                    label = { Text(stringResource(R.string.ping_host_label)) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                OutlinedTextField(
+                                    value = pingPortInput,
+                                    onValueChange = { pingPortInput = it.filter { c -> c.isDigit() } },
+                                    label = { Text(stringResource(R.string.ping_port_label)) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (pingError != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(pingError!!, color = NocColors.NeonRed, fontSize = 12.sp)
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    val pingBtnInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressBounce(pingBtnInteraction, 0.97f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (isPinging) Brush.horizontalGradient(listOf(NocColors.NeonRed, Color(0xFFB91C1C)))
+                                                else NocColors.PillPurpleGradient
+                                            )
+                                            .clickable(
+                                                interactionSource = pingBtnInteraction,
+                                                indication = LocalIndication.current
+                                            ) {
+                                                if (isPinging) {
+                                                    pingJob?.cancel()
+                                                    isPinging = false
+                                                    return@clickable
+                                                }
+                                                val host = pingHostInput.trim()
+                                                if (host.isEmpty()) {
+                                                    pingError = context.getString(R.string.ping_invalid_host)
+                                                    return@clickable
+                                                }
+                                                val parsedPort = pingPortInput.toIntOrNull()?.takeIf { it in 1..65535 }
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                pingJob?.cancel()
+                                                pingSamples = emptyList()
+                                                pingError = null
+                                                isPinging = true
+                                                pingJob = scope.launch {
+                                                    var seq = 1
+                                                    while (isActive) {
+                                                        val sample = NetworkTools.pingOnce(host, seq++, parsedPort)
+                                                        pingSamples = (pingSamples + sample).takeLast(40)
+                                                        delay(1000L)
+                                                    }
+                                                }
+                                            }
+                                            .padding(vertical = 12.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = if (isPinging) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(if (isPinging) R.string.ping_stop_action else R.string.ping_start_action),
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+
+                                    if (pingHostInput.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val cleanHost = pingHostInput.trim()
+                                                    .removePrefix("http://")
+                                                    .removePrefix("https://")
+                                                    .substringBefore("/")
+                                                    .substringBefore(":")
+                                                val port = pingPortInput.toIntOrNull()?.takeIf { it in 1..65535 } ?: 443
+                                                val type = when (port) {
+                                                    443 -> CheckType.HTTPS
+                                                    80 -> CheckType.HTTP
+                                                    else -> CheckType.TCP
+                                                }
+                                                onAddEndpointFromTool(cleanHost, cleanHost, port, "Ping", type)
+                                                globalFeedback = context.getString(R.string.tool_added_notice, cleanHost)
+                                            },
+                                            border = BorderStroke(1.dp, NocColors.NeonMint.copy(alpha = 0.72f)),
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.tool_add_monitor),
+                                                color = NocColors.NeonMint,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (pingSamples.isEmpty()) {
+                        item(key = "ping_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = NocColors.SurfaceCard,
+                                border = cardBorder,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ping_empty_hint),
+                                    color = NocColors.TextSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "ping_metrics_and_chart") {
+                            val validLat = pingSamples.mapNotNull { it.latencyMs }
+                            val dropped = pingSamples.count { !it.success }
+                            val lossPct = (dropped * 100.0) / pingSamples.size
+                            val avgMs = if (validLat.isNotEmpty()) validLat.average() else null
+                            val minMs = validLat.minOrNull()
+                            val maxMs = validLat.maxOrNull()
+                            val jitter = if (validLat.size >= 2) {
+                                var sum = 0L
+                                for (i in 1 until validLat.size) {
+                                    sum += abs(validLat[i] - validLat[i - 1])
+                                }
+                                sum.toDouble() / (validLat.size - 1)
+                            } else {
+                                null
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ToolStatTile(
+                                        label = stringResource(R.string.ping_sent_label),
+                                        value = pingSamples.size.toString(),
+                                        valueColor = NocColors.TextPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ToolStatTile(
+                                        label = stringResource(R.string.ping_avg_label),
+                                        value = avgMs?.let { String.format(Locale.US, "%.0fms", it) } ?: "--",
+                                        valueColor = NocColors.NeonBlue,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ToolStatTile(
+                                        label = stringResource(R.string.ping_jitter_label),
+                                        value = jitter?.let { String.format(Locale.US, "%.1fms", it) } ?: "--",
+                                        valueColor = NocColors.NeonPurpleLight,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ToolStatTile(
+                                        label = stringResource(R.string.ping_loss_label),
+                                        value = String.format(Locale.US, "%.0f%%", lossPct),
+                                        valueColor = if (dropped == 0) NocColors.NeonMint else NocColors.NeonRed,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = NocColors.BgDark,
+                                    border = cardBorder,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = pingSamples.last().method,
+                                                color = NocColors.NeonPurpleLight,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.ping_min_max,
+                                                    minMs?.let { "${it}ms" } ?: "--",
+                                                    maxMs?.let { "${it}ms" } ?: "--"
+                                                ),
+                                                color = NocColors.TextSecondary,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        LivePingChart(
+                                            samples = pingSamples,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(130.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        items(pingSamples.reversed().take(12), key = { it.seq }) { sample ->
+                            val accent = when {
+                                !sample.success -> NocColors.NeonRed
+                                (sample.latencyMs ?: 0L) >= 150L -> NocColors.NeonAmber
+                                else -> NocColors.NeonMint
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = NocColors.SurfaceCard,
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(accent)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "#${sample.seq} • ${sample.timestamp}",
+                                            color = NocColors.TextSecondary,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = sample.latencyMs?.let { "$it ms" } ?: "TIMEOUT",
+                                        color = accent,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 NetworkToolSection.PORTS -> {
                     item(key = "ports_controls") {
                         Surface(
@@ -810,6 +1172,220 @@ fun ToolsTab(
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                NetworkToolSection.DNS -> {
+                    item(key = "dns_controls") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = stringResource(R.string.dns_title),
+                                    color = NocColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.dns_subtitle),
+                                    color = NocColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = dnsDomainInput,
+                                    onValueChange = {
+                                        dnsDomainInput = it
+                                        dnsError = null
+                                    },
+                                    label = { Text(stringResource(R.string.dns_domain_label)) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("A", "AAAA", "MX", "TXT", "NS", "CNAME")) { type ->
+                                        val selected = dnsRecordType == type
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                dnsRecordType = type
+                                            },
+                                            label = { Text(type, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = NocColors.NeonPurple,
+                                                selectedLabelColor = Color.White,
+                                                containerColor = NocColors.SurfaceElevated,
+                                                labelColor = NocColors.TextSecondary
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                val dnsBtnInteraction = remember { MutableInteractionSource() }
+                                val dnsEnabled = dnsDomainInput.isNotBlank() && !isQueryingDns
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressBounce(dnsBtnInteraction, 0.97f)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (dnsEnabled) NocColors.PillPurpleGradient
+                                            else Brush.horizontalGradient(listOf(NocColors.SurfaceElevated, NocColors.SurfaceElevated))
+                                        )
+                                        .clickable(
+                                            interactionSource = dnsBtnInteraction,
+                                            indication = LocalIndication.current,
+                                            enabled = dnsEnabled
+                                        ) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            isQueryingDns = true
+                                            dnsError = null
+                                            dnsResults = emptyList()
+                                            scope.launch {
+                                                val (records, err) = NetworkTools.lookupDns(dnsDomainInput, dnsRecordType)
+                                                dnsHasQueried = true
+                                                if (err != null) {
+                                                    dnsError = context.getString(R.string.dns_error) + " ($err)"
+                                                } else {
+                                                    dnsResults = records
+                                                }
+                                                isQueryingDns = false
+                                            }
+                                        }
+                                        .padding(vertical = 12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isQueryingDns) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                color = NocColors.NeonPurpleLight,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(if (isQueryingDns) R.string.dns_querying else R.string.dns_query_action),
+                                            color = if (dnsEnabled) Color.White else NocColors.TextMuted,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                if (dnsError != null) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(dnsError!!, color = NocColors.NeonRed, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    if (dnsHasQueried && !isQueryingDns && dnsResults.isEmpty() && dnsError == null) {
+                        item(key = "dns_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = NocColors.SurfaceCard,
+                                border = cardBorder,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.dns_empty_hint),
+                                    color = NocColors.TextSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(dnsResults) { idx, record ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .staggeredFadeSlide(idx)
+                                    .neonCardGlow(
+                                        glowColor = NocColors.NeonBlue,
+                                        cornerRadius = 14.dp,
+                                        glowAlpha = 0.14f
+                                    )
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = NocColors.SurfaceCard,
+                                    border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.48f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(NocColors.NeonBlue.copy(alpha = 0.2f))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = record.type,
+                                                        color = NocColors.NeonBlue,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = stringResource(R.string.dns_ttl_label, record.ttl),
+                                                    color = NocColors.TextMuted,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = record.data,
+                                                color = NocColors.TextPrimary,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                clipboard.setText(AnnotatedString(record.data))
+                                                globalFeedback = context.getString(R.string.action_copied) + ": " + record.data
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ContentCopy,
+                                                contentDescription = null,
+                                                tint = NocColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -1060,11 +1636,125 @@ fun ToolsTab(
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
-                                                SslDetailRow(stringResource(R.string.ssl_subject_label), cert.subjectCn)
-                                                SslDetailRow(stringResource(R.string.ssl_issuer_label), cert.issuerCn)
-                                                SslDetailRow(stringResource(R.string.ssl_valid_from_label), cert.validFrom)
-                                                SslDetailRow(stringResource(R.string.ssl_valid_until_label), cert.validUntil)
-                                                SslDetailRow(stringResource(R.string.ssl_protocol_label), "${cert.protocol} • :${cert.port}")
+                                                ToolDetailRow(stringResource(R.string.ssl_subject_label), cert.subjectCn)
+                                                ToolDetailRow(stringResource(R.string.ssl_issuer_label), cert.issuerCn)
+                                                ToolDetailRow(stringResource(R.string.ssl_valid_from_label), cert.validFrom)
+                                                ToolDetailRow(stringResource(R.string.ssl_valid_until_label), cert.validUntil)
+                                                ToolDetailRow(stringResource(R.string.ssl_protocol_label), "${cert.protocol} • :${cert.port}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                NetworkToolSection.CIDR -> {
+                    item(key = "cidr_calculator") {
+                        val cidrInfo = remember(cidrInput) { NetworkTools.calculateCidr(cidrInput) }
+                        val numberFmt = remember { NumberFormat.getIntegerInstance(Locale.US) }
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
+                            border = cardBorder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = stringResource(R.string.cidr_title),
+                                    color = NocColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.cidr_subtitle),
+                                    color = NocColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                OutlinedTextField(
+                                    value = cidrInput,
+                                    onValueChange = { cidrInput = it },
+                                    label = { Text(stringResource(R.string.cidr_input_label)) },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("/30", "/28", "/24", "/22", "/16", "/8")) { preset ->
+                                        val baseIp = cidrInput.substringBefore("/").trim().ifEmpty { "$defaultSubnet.1" }
+                                        val selected = cidrInput.trim().endsWith(preset)
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                cidrInput = baseIp + preset
+                                            },
+                                            label = { Text(preset, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = NocColors.NeonPurple,
+                                                selectedLabelColor = Color.White,
+                                                containerColor = NocColors.SurfaceElevated,
+                                                labelColor = NocColors.TextSecondary
+                                            )
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                if (cidrInfo == null) {
+                                    Text(
+                                        text = stringResource(R.string.cidr_invalid),
+                                        color = NocColors.NeonRed,
+                                        fontSize = 12.sp
+                                    )
+                                } else {
+                                    val scopeText = when (cidrInfo.scopeKey) {
+                                        "PRIVATE" -> stringResource(R.string.cidr_scope_private)
+                                        "LOOPBACK" -> stringResource(R.string.cidr_scope_loopback)
+                                        "LINK_LOCAL" -> stringResource(R.string.cidr_scope_link_local)
+                                        "CGNAT" -> stringResource(R.string.cidr_scope_cgnat)
+                                        else -> stringResource(R.string.cidr_scope_public)
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .neonCardGlow(
+                                                glowColor = NocColors.NeonPurpleLight,
+                                                cornerRadius = 14.dp,
+                                                glowAlpha = 0.16f
+                                            )
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = NocColors.BgDark,
+                                            border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.5f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                ToolDetailRow(stringResource(R.string.cidr_network), cidrInfo.networkAddress)
+                                                ToolDetailRow(stringResource(R.string.cidr_broadcast), cidrInfo.broadcastAddress)
+                                                ToolDetailRow(stringResource(R.string.cidr_netmask), cidrInfo.subnetMask)
+                                                ToolDetailRow(stringResource(R.string.cidr_wildcard), cidrInfo.wildcardMask)
+                                                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.5f))
+                                                ToolDetailRow(stringResource(R.string.cidr_first_host), cidrInfo.firstHost)
+                                                ToolDetailRow(stringResource(R.string.cidr_last_host), cidrInfo.lastHost)
+                                                ToolDetailRow(stringResource(R.string.cidr_usable_hosts), numberFmt.format(cidrInfo.usableHosts))
+                                                ToolDetailRow(stringResource(R.string.cidr_total_ips), numberFmt.format(cidrInfo.totalAddresses))
+                                                ToolDetailRow(stringResource(R.string.cidr_scope), scopeText)
                                             }
                                         }
                                     }
@@ -1346,7 +2036,153 @@ fun ToolsTab(
 }
 
 @Composable
-private fun SslDetailRow(label: String, value: String) {
+private fun ToolStatTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NocColors.SurfaceCard,
+        border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.65f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                color = valueColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = NocColors.TextMuted,
+                fontSize = 9.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun LivePingChart(
+    samples: List<LivePingSample>,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val width = size.width
+        val height = size.height
+        val maxMs = (samples.mapNotNull { it.latencyMs }.maxOrNull() ?: 50L).coerceAtLeast(25L)
+        val scaleMax = ((maxMs * 1.25f).coerceAtLeast(30f))
+        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+
+        for (i in 0..2) {
+            val y = height * (i / 2f)
+            drawLine(
+                color = NocColors.BorderSubtle.copy(alpha = 0.45f),
+                start = Offset(0f, y),
+                end = Offset(width, y),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = if (i == 2) null else dashEffect
+            )
+        }
+
+        val stepX = if (samples.size > 1) width / (samples.size - 1) else 0f
+        fun pointX(i: Int): Float = if (samples.size > 1) i * stepX else width / 2f
+        fun pointY(ms: Long): Float {
+            val ratio = (ms.toFloat() / scaleMax).coerceIn(0f, 1f)
+            return height - (ratio * (height * 0.88f)) - (height * 0.06f)
+        }
+
+        val linePath = Path()
+        val areaPath = Path()
+        val segment = mutableListOf<Offset>()
+
+        fun flushSegment() {
+            if (segment.isEmpty()) return
+            if (segment.size == 1) {
+                val p = segment.first()
+                linePath.moveTo(p.x, p.y)
+                linePath.lineTo(p.x + 1f, p.y)
+            } else {
+                val first = segment.first()
+                linePath.moveTo(first.x, first.y)
+                areaPath.moveTo(first.x, first.y)
+                for (i in 0 until segment.lastIndex) {
+                    val p0 = segment[i]
+                    val p1 = segment[i + 1]
+                    val ctrlX = (p0.x + p1.x) / 2f
+                    linePath.cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
+                    areaPath.cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
+                }
+                val last = segment.last()
+                areaPath.lineTo(last.x, height)
+                areaPath.lineTo(first.x, height)
+                areaPath.close()
+            }
+            segment.clear()
+        }
+
+        samples.forEachIndexed { idx, s ->
+            if (s.success && s.latencyMs != null) {
+                segment.add(Offset(pointX(idx), pointY(s.latencyMs)))
+            } else {
+                flushSegment()
+            }
+        }
+        flushSegment()
+
+        drawPath(
+            path = areaPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    NocColors.NeonBlue.copy(alpha = 0.30f),
+                    NocColors.NeonMint.copy(alpha = 0.05f),
+                    Color.Transparent
+                )
+            )
+        )
+
+        drawPath(
+            path = linePath,
+            brush = Brush.horizontalGradient(
+                colors = listOf(NocColors.NeonPurpleLight, NocColors.NeonBlue, NocColors.NeonMint)
+            ),
+            style = Stroke(
+                width = 2.4.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        samples.forEachIndexed { idx, s ->
+            val x = pointX(idx)
+            if (s.success && s.latencyMs != null) {
+                drawCircle(
+                    color = NocColors.NeonMint,
+                    radius = 2.5.dp.toPx(),
+                    center = Offset(x, pointY(s.latencyMs))
+                )
+            } else {
+                drawCircle(
+                    color = NocColors.NeonRed,
+                    radius = 3.5.dp.toPx(),
+                    center = Offset(x, height - 4.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolDetailRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween

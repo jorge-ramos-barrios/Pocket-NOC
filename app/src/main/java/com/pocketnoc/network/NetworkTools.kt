@@ -19,6 +19,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.net.URLEncoder
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -28,6 +29,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import kotlin.math.roundToLong
 
 private const val TOOLS_PREFS_NAME = "pocket_noc_prefs"
 private const val KEY_WOL_DEVICES = "wol_devices_v1"
@@ -63,6 +65,35 @@ data class WolDevice(
     val macAddress: String,
     val broadcastIp: String,
     val port: Int = 9
+)
+
+data class LivePingSample(
+    val seq: Int,
+    val timestamp: String,
+    val latencyMs: Long?,
+    val success: Boolean,
+    val method: String
+)
+
+data class DnsRecordResult(
+    val name: String,
+    val type: String,
+    val ttl: Int,
+    val data: String
+)
+
+data class CidrInfo(
+    val inputCidr: String,
+    val networkAddress: String,
+    val broadcastAddress: String,
+    val subnetMask: String,
+    val wildcardMask: String,
+    val firstHost: String,
+    val lastHost: String,
+    val usableHosts: Long,
+    val totalAddresses: Long,
+    val prefixLength: Int,
+    val scopeKey: String
 )
 
 fun NocStorage.loadWolDevices(context: Context): List<WolDevice> {
@@ -132,6 +163,18 @@ object NetworkTools {
         8080 to "HTTP-Proxy",
         8443 to "HTTPS-Alt",
         9100 to "Printer"
+    )
+
+    private val dnsTypeNames = mapOf(
+        1 to "A",
+        2 to "NS",
+        5 to "CNAME",
+        6 to "SOA",
+        15 to "MX",
+        16 to "TXT",
+        28 to "AAAA",
+        33 to "SRV",
+        257 to "CAA"
     )
 
     fun extractSubnetPrefix(localIp: String): String {
@@ -219,11 +262,7 @@ object NetworkTools {
         ports: List<Int>,
         timeoutMs: Int = 1000
     ): List<PortScanResult> = withContext(Dispatchers.IO) {
-        val cleanHost = host.trim()
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore("/")
-            .substringBefore(":")
+        val cleanHost = cleanHostInput(host)
         val semaphore = Semaphore(12)
 
         coroutineScope {
@@ -254,6 +293,187 @@ object NetworkTools {
         } catch (_: Exception) {
             false
         }
+    }
+
+    suspend fun pingOnce(
+        rawHost: String,
+        seq: Int,
+        customPort: Int? = null,
+        timeoutMs: Int = 2000
+    ): LivePingSample = withContext(Dispatchers.IO) {
+        val host = cleanHostInput(rawHost)
+        val now = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+
+        if (host.isEmpty() || !Regex("^[a-zA-Z0-9._:-]+$").matches(host)) {
+            return@withContext LivePingSample(seq, now, null, false, "ICMP")
+        }
+
+        if (customPort != null && customPort in 1..65535) {
+            val startNs = System.nanoTime()
+            val ok = isTcpPortOpen(host, customPort, timeoutMs)
+            val ms = if (ok) ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L) else null
+            return@withContext LivePingSample(seq, now, ms, ok, "TCP:$customPort")
+        }
+
+        val icmpAttempt = runCatching {
+            val timeoutSec = ((timeoutMs + 999) / 1000).coerceIn(1, 5).toString()
+            val startNs = System.nanoTime()
+            val process = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", timeoutSec, host)
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val finished = process.waitFor(timeoutMs + 1000L, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                return@runCatching null
+            }
+            if (process.exitValue() == 0) {
+                val parsedMs = Regex("time=([0-9.]+)").find(output)
+                    ?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.roundToLong()?.coerceAtLeast(1L)
+                val fallbackMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                LivePingSample(seq, now, parsedMs ?: fallbackMs, true, "ICMP")
+            } else {
+                LivePingSample(seq, now, null, false, "ICMP")
+            }
+        }.getOrNull()
+
+        if (icmpAttempt != null) {
+            return@withContext icmpAttempt
+        }
+
+        val startNs = System.nanoTime()
+        val reachable = runCatching {
+            InetAddress.getByName(host).isReachable(timeoutMs)
+        }.getOrDefault(false)
+        val ms = if (reachable) ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L) else null
+        LivePingSample(seq, now, ms, reachable, "REACH")
+    }
+
+    suspend fun lookupDns(
+        rawDomain: String,
+        recordType: String,
+        timeoutMs: Int = 5000
+    ): Pair<List<DnsRecordResult>, String?> = withContext(Dispatchers.IO) {
+        val domain = cleanHostInput(rawDomain)
+        if (domain.isEmpty()) return@withContext emptyList<DnsRecordResult>() to "Invalid domain"
+
+        val encodedName = URLEncoder.encode(domain, "UTF-8")
+        val encodedType = URLEncoder.encode(recordType.uppercase(Locale.US), "UTF-8")
+        val endpoints = listOf(
+            "https://cloudflare-dns.com/dns-query?name=$encodedName&type=$encodedType",
+            "https://dns.google/resolve?name=$encodedName&type=$encodedType"
+        )
+
+        var lastError: String? = null
+        for (urlStr in endpoints) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                    setRequestProperty("Accept", "application/dns-json")
+                    setRequestProperty("User-Agent", "Pocket-NOC/1.0")
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val root = JSONObject(body)
+                    val answers = root.optJSONArray("Answer") ?: JSONArray()
+                    val parsed = buildList {
+                        for (i in 0 until answers.length()) {
+                            val item = answers.getJSONObject(i)
+                            val typeInt = item.optInt("type", -1)
+                            val typeLabel = dnsTypeNames[typeInt] ?: recordType.uppercase(Locale.US)
+                            add(
+                                DnsRecordResult(
+                                    name = item.optString("name", domain).trimEnd('.'),
+                                    type = typeLabel,
+                                    ttl = item.optInt("TTL", 0),
+                                    data = item.optString("data", "").trim().trim('"')
+                                )
+                            )
+                        }
+                    }
+                    return@withContext parsed to null
+                } else {
+                    lastError = "HTTP $code"
+                }
+            } catch (e: Exception) {
+                lastError = e.javaClass.simpleName
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        emptyList<DnsRecordResult>() to (lastError ?: "Lookup error")
+    }
+
+    fun calculateCidr(rawInput: String): CidrInfo? {
+        val trimmed = rawInput.trim()
+        val slashParts = trimmed.split("/")
+        if (slashParts.size != 2) return null
+
+        val ipParts = slashParts[0].trim().split(".")
+        if (ipParts.size != 4) return null
+        val octets = ipParts.map { it.toIntOrNull() ?: return null }
+        if (octets.any { it !in 0..255 }) return null
+
+        val prefix = slashParts[1].trim().toIntOrNull() ?: return null
+        if (prefix !in 0..32) return null
+
+        val ipLong = ((octets[0].toLong() shl 24) or
+            (octets[1].toLong() shl 16) or
+            (octets[2].toLong() shl 8) or
+            octets[3].toLong()) and 0xFFFFFFFFL
+
+        val mask = if (prefix == 0) 0L else (0xFFFFFFFFL shl (32 - prefix)) and 0xFFFFFFFFL
+        val wildcard = mask.inv() and 0xFFFFFFFFL
+        val network = ipLong and mask
+        val broadcast = (network or wildcard) and 0xFFFFFFFFL
+        val totalAddresses = 1L shl (32 - prefix)
+
+        val (firstHost, lastHost, usableHosts) = when (prefix) {
+            32 -> Triple(network, network, 1L)
+            31 -> Triple(network, broadcast, 2L)
+            else -> Triple(network + 1L, broadcast - 1L, (totalAddresses - 2L).coerceAtLeast(0L))
+        }
+
+        val scopeKey = when {
+            octets[0] == 10 ||
+                (octets[0] == 172 && octets[1] in 16..31) ||
+                (octets[0] == 192 && octets[1] == 168) -> "PRIVATE"
+            octets[0] == 127 -> "LOOPBACK"
+            octets[0] == 169 && octets[1] == 254 -> "LINK_LOCAL"
+            octets[0] == 100 && octets[1] in 64..127 -> "CGNAT"
+            else -> "PUBLIC"
+        }
+
+        return CidrInfo(
+            inputCidr = "${longToIpv4(ipLong)}/$prefix",
+            networkAddress = "${longToIpv4(network)}/$prefix",
+            broadcastAddress = longToIpv4(broadcast),
+            subnetMask = longToIpv4(mask),
+            wildcardMask = longToIpv4(wildcard),
+            firstHost = longToIpv4(firstHost),
+            lastHost = longToIpv4(lastHost),
+            usableHosts = usableHosts,
+            totalAddresses = totalAddresses,
+            prefixLength = prefix,
+            scopeKey = scopeKey
+        )
+    }
+
+    private fun longToIpv4(value: Long): String {
+        return "${(value ushr 24) and 255}.${(value ushr 16) and 255}.${(value ushr 8) and 255}.${value and 255}"
+    }
+
+    private fun cleanHostInput(raw: String): String {
+        return raw.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore("/")
+            .substringBefore(":")
+            .trim()
     }
 
     suspend fun fetchPublicIp(timeoutMs: Int = 4000): String? = withContext(Dispatchers.IO) {

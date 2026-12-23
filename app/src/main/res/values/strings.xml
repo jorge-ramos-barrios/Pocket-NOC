@@ -286,4 +286,49 @@
     <string name="settings_webhook_missing_chat">Enter a Telegram Chat ID</string>
     <string name="webhook_test_title">Pocket NOC Test Alert</string>
     <string name="webhook_test_body">Webhook integration is active and ready to report node transitions.</string>
+    <string name="tool_ping">Live Ping</string>
+    <string name="tool_dns">DNS</string>
+    <string name="tool_cidr">CIDR</string>
+
+    <string name="ping_title">Live Ping Monitor</string>
+    <string name="ping_subtitle">Real-time latency, jitter, and packet loss</string>
+    <string name="ping_host_label">Target IP or domain</string>
+    <string name="ping_port_label">TCP port (optional, blank = ICMP)</string>
+    <string name="ping_start_action">Start Ping</string>
+    <string name="ping_stop_action">Stop</string>
+    <string name="ping_sent_label">SENT</string>
+    <string name="ping_avg_label">AVG</string>
+    <string name="ping_jitter_label">JITTER</string>
+    <string name="ping_loss_label">LOSS</string>
+    <string name="ping_min_max">Min: %1$s • Max: \%2$s</string>
+    <string name="ping_empty_hint">Start a live ping to watch latency and packet loss second by second.</string>
+    <string name="ping_invalid_host">Enter a valid host or IP address</string>
+
+    <string name="dns_title">DNS Lookup (DoH)</string>
+    <string name="dns_subtitle">Resolve records via Cloudflare / Google DoH</string>
+    <string name="dns_domain_label">Domain (e.g., example.com)</string>
+    <string name="dns_query_action">Lookup DNS</string>
+    <string name="dns_querying">Resolving...</string>
+    <string name="dns_empty_hint">No records found for this query.</string>
+    <string name="dns_error">DNS lookup failed</string>
+    <string name="dns_ttl_label">TTL %1$ds</string>
+
+    <string name="cidr_title">Subnet Calculator (CIDR)</string>
+    <string name="cidr_subtitle">100% offline IPv4 subnet breakdown</string>
+    <string name="cidr_input_label">IPv4 / Prefix (e.g., 192.168.10.1/24)</string>
+    <string name="cidr_invalid">Invalid IPv4 CIDR (use a.b.c.d/0-32)</string>
+    <string name="cidr_network">Network</string>
+    <string name="cidr_broadcast">Broadcast</string>
+    <string name="cidr_netmask">Subnet Mask</string>
+    <string name="cidr_wildcard">Wildcard</string>
+    <string name="cidr_first_host">First Host</string>
+    <string name="cidr_last_host">Last Host</string>
+    <string name="cidr_usable_hosts">Usable Hosts</string>
+    <string name="cidr_total_ips">Total IPs</string>
+    <string name="cidr_scope">Scope</string>
+    <string name="cidr_scope_private">Private (RFC 1918)</string>
+    <string name="cidr_scope_loopback">Loopback</string>
+    <string name="cidr_scope_link_local">Link-Local</string>
+    <string name="cidr_scope_cgnat">CGNAT (RFC 6598)</string>
+    <string name="cidr_scope_public">Public</string>
 </resources>
