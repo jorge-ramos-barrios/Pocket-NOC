@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 520" width="320" height="520" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <rect x="1" y="1" width="318" height="518" rx="22" fill="#0D0B14" stroke="#241F33" stroke-width="1.5"/>
+  <text x="18" y="36" fill="#F8FAFC" font-size="18" font-weight="700">Ajustes</text>
+
+  <rect x="16" y="54" width="288" height="90" rx="14" fill="#151320" stroke="#262236"/>
+  <text x="30" y="78" fill="#F8FAFC" font-size="13" font-weight="700">Idioma</text>
+  <text x="30" y="95" fill="#94A3B8" font-size="10">Inglés por defecto. Cámbialo cuando quieras.</text>
+  <rect x="30" y="106" width="66" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="63" y="123" fill="#CBD5E1" font-size="10" text-anchor="middle">Inglés</text>
+  <rect x="104" y="106" width="72" height="26" rx="8" fill="#23193D" stroke="#7C3AED"/>
+  <text x="140" y="123" fill="#C4B5FD" font-size="10" font-weight="700" text-anchor="middle">Español</text>
+  <rect x="184" y="106" width="72" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="220" y="123" fill="#CBD5E1" font-size="10" text-anchor="middle">Sistema</text>
+
+  <rect x="16" y="154" width="288" height="58" rx="14" fill="#151320" stroke="#262236"/>
+  <circle cx="38" cy="183" r="10" fill="#102536"/>
+  <circle cx="38" cy="183" r="4" fill="#38BDF8"/>
+  <text x="58" y="179" fill="#F8FAFC" font-size="12" font-weight="700">Red local: Wi-Fi / LAN</text>
+  <text x="58" y="197" fill="#94A3B8" font-size="10">IP del dispositivo: 192.168.1.50</text>
+
+  <rect x="16" y="222" width="288" height="126" rx="14" fill="#151320" stroke="#262236"/>
+  <text x="30" y="246" fill="#F8FAFC" font-size="12" font-weight="700">Tiempo de espera (Timeout)</text>
+  <rect x="30" y="256" width="44" height="26" rx="8" fill="#7C3AED"/>
+  <text x="52" y="273" fill="#FFFFFF" font-size="10" font-weight="700" text-anchor="middle">2s</text>
+  <rect x="82" y="256" width="44" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="104" y="273" fill="#CBD5E1" font-size="10" text-anchor="middle">3s</text>
+  <rect x="134" y="256" width="44" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="156" y="273" fill="#CBD5E1" font-size="10" text-anchor="middle">5s</text>
+
+  <line x1="30" y1="296" x2="290" y2="296" stroke="#241F33"/>
+  <text x="30" y="317" fill="#F8FAFC" font-size="12" font-weight="700">Alertas en segundo plano</text>
+  <text x="30" y="334" fill="#94A3B8" font-size="10">Revisa cada 15 min con WorkManager</text>
+  <rect x="250" y="308" width="40" height="22" rx="11" fill="#7C3AED"/>
+  <circle cx="279" cy="319" r="8" fill="#FFFFFF"/>
+
+  <rect x="16" y="358" width="288" height="98" rx="14" fill="#151320" stroke="#262236"/>
+  <text x="30" y="382" fill="#F8FAFC" font-size="12" font-weight="700">Umbrales de latencia (ms)</text>
+  <text x="30" y="400" fill="#F59E0B" font-size="10" font-weight="600">Advertencia (ámbar) y Crítico (rojo)</text>
+  <rect x="30" y="414" width="58" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="59" y="431" fill="#CBD5E1" font-size="10" text-anchor="middle">100ms</text>
+  <rect x="96" y="414" width="58" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="125" y="431" fill="#CBD5E1" font-size="10" text-anchor="middle">150ms</text>
+  <rect x="162" y="414" width="58" height="26" rx="8" fill="#3B2A10" stroke="#F59E0B"/>
+  <text x="191" y="431" fill="#FCD34D" font-size="10" font-weight="700" text-anchor="middle">250ms</text>
+  <rect x="228" y="414" width="60" height="26" rx="8" fill="#151320" stroke="#332E47"/>
+  <text x="258" y="431" fill="#CBD5E1" font-size="10" text-anchor="middle">400ms</text>
+
+  <line x1="1" y1="472" x2="319" y2="472" stroke="#241F33"/>
+  <text x="36" y="498" fill="#64748B" font-size="10" text-anchor="middle">Monitor</text>
+  <text x="98" y="498" fill="#64748B" font-size="10" text-anchor="middle">Herramientas</text>
+  <text x="162" y="498" fill="#64748B" font-size="10" text-anchor="middle">Historial</text>
+  <text x="224" y="498" fill="#64748B" font-size="10" text-anchor="middle">Alertas</text>
+  <text x="282" y="498" fill="#C4B5FD" font-size="10" font-weight="700" text-anchor="middle">Ajustes</text>
+  <circle cx="282" cy="508" r="2.2" fill="#8B5CF6"/>
+</svg>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 190" width="460" height="190" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <rect x="2" y="2" width="456" height="186" rx="20" fill="#110E1B" stroke="#28233A" stroke-width="1.5"/>
+  <path d="M32 22l11 4v9c0 7-4.5 12.5-11 15-6.5-2.5-11-8-11-15v-9l11-4z" fill="none" stroke="#F8FAFC" stroke-width="1.8"/>
+  <path d="M26 36h3l2-4 2 8 2-4h3" fill="none" stroke="#F8FAFC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="56" y="34" fill="#F8FAFC" font-size="17" font-weight="700">Pocket NOC</text>
+  <text x="56" y="51" fill="#94A3B8" font-size="12">Home / LAN</text>
+
+  <circle cx="422" cy="36" r="18" fill="#181526" stroke="#36304D"/>
+  <path d="M428 36a6 6 0 1 1-1.8-4.3M428 30v4h-4" fill="none" stroke="#C4B5FD" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="18" y="72" width="134" height="72" rx="14" fill="#0F241B" stroke="#1F5C3E"/>
+  <text x="85" y="106" fill="#22C55E" font-size="22" font-weight="700" text-anchor="middle">3</text>
+  <text x="85" y="128" fill="#CBD5E1" font-size="12" text-anchor="middle">Activos</text>
+
+  <rect x="163" y="72" width="134" height="72" rx="14" fill="#261218" stroke="#6B212E"/>
+  <text x="230" y="106" fill="#EF4444" font-size="22" font-weight="700" text-anchor="middle">1</text>
+  <text x="230" y="128" fill="#CBD5E1" font-size="12" text-anchor="middle">Caídos</text>
+
+  <rect x="308" y="72" width="134" height="72" rx="14" fill="#1A132B" stroke="#4C2D85"/>
+  <text x="375" y="106" fill="#38BDF8" font-size="20" font-weight="700" text-anchor="middle">24 ms</text>
+  <text x="375" y="128" fill="#CBD5E1" font-size="12" text-anchor="middle">Latencia</text>
+
+  <text x="20" y="170" fill="#64748B" font-size="11">Actualizado 12:00:00 · 1 pausado</text>
+</svg>
