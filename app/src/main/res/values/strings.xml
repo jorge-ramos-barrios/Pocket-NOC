@@ -218,4 +218,8 @@
     <string name="wol_sent_success">Magic Packet sent to %1$s</string>
     <string name="wol_invalid_mac">Invalid MAC address format</string>
     <string name="wol_send_error">Could not send Magic Packet</string>
+    <string name="widget_updated_at">Updated %1$s</string>
+    <string name="widget_no_checks">Tap refresh to check</string>
+    <string name="widget_refresh_desc">Refresh nodes</string>
+    <string name="widget_paused_count">%1$d paused</string>
 </resources>

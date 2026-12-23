@@ -82,6 +82,7 @@ import com.pocketnoc.model.HealthSeverity
 import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.worker.MonitorWorker
+import com.pocketnoc.widget.PocketNocWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -168,6 +169,7 @@ fun PocketNocApp(storage: NocStorage) {
         }
         profiles = updatedProfiles
         storage.saveProfiles(context, updatedProfiles, activeProfileId)
+        PocketNocWidgetProvider.updateAllWidgets(context)
     }
 
     fun switchProfile(targetId: String) {
@@ -181,6 +183,7 @@ fun PocketNocApp(storage: NocStorage) {
         searchQuery = ""
         storage.saveEndpoints(hydrated)
         storage.saveProfiles(context, profiles, activeProfileId)
+        PocketNocWidgetProvider.updateAllWidgets(context)
     }
 
     fun recordTransitionAlert(previous: Endpoint, updated: Endpoint, currentAlerts: MutableList<AlertEvent>) {
@@ -308,6 +311,7 @@ fun PocketNocApp(storage: NocStorage) {
                     alerts = storage.loadAlerts()
                     thresholds = storage.loadLatencyThresholds(context)
                     netInfo = safeNetInfo()
+                    PocketNocWidgetProvider.updateAllWidgets(context)
                 }
             }
             owner.lifecycle.addObserver(observer)
@@ -516,6 +520,7 @@ fun PocketNocApp(storage: NocStorage) {
                             searchQuery = ""
                             storage.saveEndpoints(hydrated)
                             storage.saveProfiles(context, restoredProfiles, activeProfileId)
+                            PocketNocWidgetProvider.updateAllWidgets(context)
                             if (restoredThresholds != null) {
                                 thresholds = restoredThresholds
                                 storage.saveLatencyThresholds(context, restoredThresholds)

@@ -28,6 +28,7 @@ import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.ui.wrapLanguageContext
+import com.pocketnoc.widget.PocketNocWidgetProvider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -125,6 +126,7 @@ class MonitorWorker(
             storage.saveProfiles(applicationContext, updatedProfiles, activeProfile.id)
         }
         storage.saveAlerts(alerts)
+        PocketNocWidgetProvider.updateAllWidgets(applicationContext)
         return Result.success()
     }
 
