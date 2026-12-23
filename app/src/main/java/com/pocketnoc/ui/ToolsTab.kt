@@ -1,16 +1,22 @@
 package com.pocketnoc.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
@@ -27,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -64,6 +71,16 @@ private enum class NetworkToolSection(val labelRes: Int, val icon: ImageVector) 
     WOL(R.string.tool_wol, Icons.Outlined.PowerSettingsNew)
 }
 
+private fun normalizeSubnetPrefix(raw: String): String {
+    val base = raw.trim().substringBefore("/")
+    val parts = base.split(".")
+    return if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+        "${parts[0]}.${parts[1]}.${parts[2]}"
+    } else {
+        base
+    }
+}
+
 @Composable
 fun ToolsTab(
     netInfo: LocalNetworkInfo,
@@ -79,14 +96,15 @@ fun ToolsTab(
     var globalFeedback by remember { mutableStateOf<String?>(null) }
 
     val defaultSubnet = remember(netInfo.localIp) { NetworkTools.extractSubnetPrefix(netInfo.localIp) }
-    var subnetInput by remember { mutableStateOf(defaultSubnet) }
+    var subnetInput by remember { mutableStateOf("$defaultSubnet.0/24") }
+    var activeScanPrefix by remember { mutableStateOf(defaultSubnet) }
     var isLanScanning by remember { mutableStateOf(false) }
     var lanScanned by remember { mutableStateOf(0) }
     var lanHosts by remember { mutableStateOf<List<LanHostResult>>(emptyList()) }
     var lanError by remember { mutableStateOf<String?>(null) }
     var lanJob by remember { mutableStateOf<Job?>(null) }
 
-    var portTargetHost by remember { mutableStateOf(defaultSubnet + ".1") }
+    var portTargetHost by remember { mutableStateOf("$defaultSubnet.1") }
     var portsInput by remember { mutableStateOf("22, 53, 80, 443, 445, 554, 3389, 8080") }
     var isPortScanning by remember { mutableStateOf(false) }
     var portResults by remember { mutableStateOf<List<PortScanResult>>(emptyList()) }
@@ -101,7 +119,7 @@ fun ToolsTab(
 
     var wolName by remember { mutableStateOf("") }
     var wolMac by remember { mutableStateOf("") }
-    var wolBroadcast by remember { mutableStateOf(defaultSubnet + ".255") }
+    var wolBroadcast by remember { mutableStateOf("$defaultSubnet.255") }
     var wolPort by remember { mutableStateOf("9") }
     var wolDevices by remember { mutableStateOf(storage.loadWolDevices(context)) }
     var wolFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -118,18 +136,24 @@ fun ToolsTab(
         onDispose { lanJob?.cancel() }
     }
 
+    val animatedLanProgress by animateFloatAsState(
+        targetValue = (lanScanned / 254f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "lan_scan_progress"
+    )
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = NocColors.NeonPurpleLight,
-        unfocusedBorderColor = NocColors.BorderSubtle.copy(alpha = 0.65f),
-        focusedContainerColor = NocColors.BgDark.copy(alpha = 0.6f),
-        unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.4f),
+        unfocusedBorderColor = NocColors.BorderSubtle.copy(alpha = 0.72f),
+        focusedContainerColor = NocColors.BgDark.copy(alpha = 0.75f),
+        unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.55f),
         focusedTextColor = NocColors.TextPrimary,
         unfocusedTextColor = NocColors.TextPrimary,
         focusedLabelColor = NocColors.NeonPurpleLight,
         unfocusedLabelColor = NocColors.TextSecondary,
         cursorColor = NocColors.NeonPurpleLight
     )
-    val cardBorder = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.55f))
+    val cardBorder = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.72f))
 
     Column(
         modifier = Modifier
@@ -144,46 +168,63 @@ fun ToolsTab(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = stringResource(R.string.tools_subtitle),
+            text = stringResource(R.string.app_name) + " • " + stringResource(R.string.tools_subtitle),
             color = NocColors.TextSecondary,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(NetworkToolSection.entries) { section ->
                 val selected = selectedTool == section
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTool = section
-                        globalFeedback = null
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = section.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .pressBounce(interaction, 0.95f)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) NocColors.PillPurpleGradient
+                            else Brush.horizontalGradient(listOf(NocColors.SurfaceCard, NocColors.SurfaceCard))
                         )
-                    },
-                    label = { Text(stringResource(section.labelRes), fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NocColors.NeonPurple.copy(alpha = 0.28f),
-                        selectedLabelColor = NocColors.NeonPurpleLight,
-                        selectedLeadingIconColor = NocColors.NeonPurpleLight,
-                        containerColor = NocColors.SurfaceDark,
-                        labelColor = NocColors.TextSecondary,
-                        iconColor = NocColors.TextSecondary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = selected,
-                        borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
-                        selectedBorderColor = NocColors.NeonPurpleLight
-                    )
-                )
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTool = section
+                            globalFeedback = null
+                        }
+                ) {
+                    Surface(
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) NocColors.NeonPurpleLight.copy(alpha = 0.8f)
+                            else NocColors.BorderSubtle.copy(alpha = 0.72f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = section.icon,
+                                contentDescription = null,
+                                tint = if (selected) Color.White else NocColors.TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(section.labelRes),
+                                color = if (selected) Color.White else NocColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -191,38 +232,55 @@ fun ToolsTab(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = globalFeedback!!,
-                color = NocColors.NeonGreen,
+                color = NocColors.NeonMint,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            contentPadding = PaddingValues(top = 2.dp, bottom = 32.dp)
         ) {
             when (selectedTool) {
                 NetworkToolSection.LAN -> {
                     item(key = "lan_controls") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = NocColors.SurfaceDark,
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
                             border = cardBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = stringResource(R.string.lan_title),
-                                    color = NocColors.TextPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    AnimatedRadarIcon(
+                                        isScanning = isLanScanning,
+                                        size = 34.dp,
+                                        accentColor = NocColors.NeonPurpleLight
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.lan_title),
+                                            color = NocColors.TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.lan_scan_subtitle),
+                                            color = NocColors.TextSecondary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
                                 OutlinedTextField(
                                     value = subnetInput,
                                     onValueChange = {
@@ -236,54 +294,73 @@ fun ToolsTab(
                                     colors = fieldColors,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+
                                 if (lanError != null) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(lanError!!, color = NocColors.NeonRed, fontSize = 12.sp)
                                 }
+
                                 Spacer(modifier = Modifier.height(12.dp))
+
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = {
-                                            val prefix = subnetInput.trim()
-                                            if (!NetworkTools.isValidSubnetPrefix(prefix)) {
-                                                lanError = context.getString(R.string.lan_invalid_subnet)
-                                                return@Button
-                                            }
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            lanJob?.cancel()
-                                            lanHosts = emptyList()
-                                            lanScanned = 0
-                                            isLanScanning = true
-                                            lanError = null
-                                            lanJob = scope.launch {
-                                                NetworkTools.scanSubnet(
-                                                    subnetPrefix = prefix,
-                                                    onProgress = { done, _ -> lanScanned = done },
-                                                    onHostFound = { found ->
-                                                        lanHosts = (lanHosts + found).sortedBy {
-                                                            it.ip.substringAfterLast(".").toIntOrNull() ?: 999
+                                    val scanInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressBounce(scanInteraction, 0.97f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (!isLanScanning) NocColors.PillPurpleGradient
+                                                else Brush.horizontalGradient(listOf(NocColors.SurfaceElevated, NocColors.SurfaceElevated))
+                                            )
+                                            .clickable(
+                                                interactionSource = scanInteraction,
+                                                indication = LocalIndication.current,
+                                                enabled = !isLanScanning
+                                            ) {
+                                                val prefix = normalizeSubnetPrefix(subnetInput)
+                                                if (!NetworkTools.isValidSubnetPrefix(prefix)) {
+                                                    lanError = context.getString(R.string.lan_invalid_subnet)
+                                                    return@clickable
+                                                }
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                lanJob?.cancel()
+                                                activeScanPrefix = prefix
+                                                lanHosts = emptyList()
+                                                lanScanned = 0
+                                                isLanScanning = true
+                                                lanError = null
+                                                lanJob = scope.launch {
+                                                    NetworkTools.scanSubnet(
+                                                        subnetPrefix = prefix,
+                                                        onProgress = { done, _ -> lanScanned = done },
+                                                        onHostFound = { found ->
+                                                            lanHosts = (lanHosts + found).sortedBy {
+                                                                it.ip.substringAfterLast(".").toIntOrNull() ?: 999
+                                                            }
                                                         }
-                                                    }
-                                                )
-                                                isLanScanning = false
+                                                    )
+                                                    isLanScanning = false
+                                                }
                                             }
-                                        },
-                                        enabled = !isLanScanning,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = NocColors.NeonPurple,
-                                            disabledContainerColor = NocColors.SurfaceElevated
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
+                                            .padding(vertical = 12.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Search,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = Color.White
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.lan_scan_action), color = Color.White, fontSize = 13.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Search,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = if (!isLanScanning) Color.White else NocColors.TextMuted
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.lan_scan_button),
+                                                color = if (!isLanScanning) Color.White else NocColors.TextMuted,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
 
                                     if (isLanScanning) {
@@ -293,7 +370,8 @@ fun ToolsTab(
                                                 isLanScanning = false
                                             },
                                             border = BorderStroke(1.dp, NocColors.NeonRed),
-                                            shape = RoundedCornerShape(12.dp)
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Stop,
@@ -308,32 +386,63 @@ fun ToolsTab(
                                 }
 
                                 if (isLanScanning || lanScanned > 0) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    LinearProgressIndicator(
-                                        progress = { (lanScanned / 254f).coerceIn(0f, 1f) },
-                                        color = NocColors.NeonBlue,
-                                        trackColor = NocColors.SurfaceElevated,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val pct = ((lanScanned * 100) / 254).coerceIn(0, 100)
+                                    Spacer(modifier = Modifier.height(14.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.lan_progress, lanScanned, 254),
-                                            color = NocColors.TextMuted,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp
+                                            text = if (isLanScanning) {
+                                                stringResource(R.string.action_scanning) + " $pct%"
+                                            } else {
+                                                stringResource(R.string.lan_progress, lanScanned, 254)
+                                            },
+                                            color = NocColors.TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
                                             text = stringResource(R.string.lan_found_count, lanHosts.size),
-                                            color = NocColors.NeonGreen,
+                                            color = NocColors.NeonMint,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(NocColors.TrackDark)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .fillMaxWidth(animatedLanProgress)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(NocColors.NeonPurpleVibrant, NocColors.NeonBlue, NocColors.NeonMint)
+                                                    )
+                                                )
+                                        )
+                                    }
+
+                                    if (isLanScanning) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = stringResource(
+                                                R.string.lan_probing_host,
+                                                "$activeScanPrefix.${lanScanned.coerceIn(1, 254)}"
+                                            ),
+                                            color = NocColors.TextMuted,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp
                                         )
                                     }
                                 }
@@ -344,8 +453,8 @@ fun ToolsTab(
                     if (lanHosts.isEmpty() && !isLanScanning) {
                         item(key = "lan_empty") {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = NocColors.SurfaceDark,
+                                shape = RoundedCornerShape(16.dp),
+                                color = NocColors.SurfaceCard,
                                 border = cardBorder,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -357,87 +466,133 @@ fun ToolsTab(
                                 )
                             }
                         }
-                    } else {
-                        items(lanHosts, key = { it.ip }) { host ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = NocColors.SurfaceDark,
-                                border = cardBorder,
-                                modifier = Modifier.fillMaxWidth()
+                    } else if (lanHosts.isNotEmpty()) {
+                        item(key = "lan_discovered_header") {
+                            Text(
+                                text = stringResource(R.string.lan_discovered_title, lanHosts.size),
+                                color = NocColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        itemsIndexed(lanHosts, key = { _, host -> host.ip }) { idx, host ->
+                            val accent = when {
+                                host.latencyMs >= 100L -> NocColors.NeonRed
+                                host.latencyMs >= 25L -> NocColors.NeonAmber
+                                else -> NocColors.NeonMint
+                            }
+                            val tintBg = when {
+                                host.latencyMs >= 100L -> NocColors.RedTintBg.copy(alpha = 0.55f)
+                                host.latencyMs >= 25L -> NocColors.AmberTintBg.copy(alpha = 0.52f)
+                                else -> NocColors.GreenTintBg.copy(alpha = 0.45f)
+                            }
+                            val addInteraction = remember { MutableInteractionSource() }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .staggeredFadeSlide(idx)
+                                    .neonCardGlow(
+                                        glowColor = accent,
+                                        cornerRadius = 16.dp,
+                                        glowAlpha = 0.18f
+                                    )
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = tintBg,
+                                    border = BorderStroke(1.2.dp, accent.copy(alpha = 0.65f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(9.dp)
-                                                .clip(CircleShape)
-                                                .background(NocColors.NeonGreen)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
-                                            Text(
-                                                text = host.ip,
-                                                color = NocColors.TextPrimary,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent)
                                             )
-                                            val subtitle = buildString {
-                                                if (!host.hostname.isNullOrBlank()) {
-                                                    append(host.hostname)
-                                                    append(" • ")
-                                                }
-                                                append("${host.latencyMs} ms")
-                                                if (host.openPort != null) {
-                                                    append(" • :")
-                                                    append(host.openPort)
-                                                }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = buildString {
+                                                        append(host.ip)
+                                                        if (!host.hostname.isNullOrBlank()) {
+                                                            append(" • ")
+                                                            append(host.hostname)
+                                                        }
+                                                    },
+                                                    color = NocColors.TextPrimary,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = buildString {
+                                                        append("${host.latencyMs} ms")
+                                                        if (host.openPort != null) {
+                                                            append(" • Port ")
+                                                            append(host.openPort)
+                                                            append(" (")
+                                                            append(NetworkTools.serviceNameForPort(host.openPort))
+                                                            append(")")
+                                                        }
+                                                    },
+                                                    color = NocColors.TextSecondary,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = NocColors.BgDark.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.72f)),
+                                            modifier = Modifier
+                                                .pressBounce(addInteraction, 0.94f)
+                                                .clickable(
+                                                    interactionSource = addInteraction,
+                                                    indication = LocalIndication.current
+                                                ) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val targetPort = host.openPort ?: 80
+                                                    val type = when (targetPort) {
+                                                        443 -> CheckType.HTTPS
+                                                        80 -> CheckType.HTTP
+                                                        else -> CheckType.TCP
+                                                    }
+                                                    val label = host.hostname?.substringBefore(".")
+                                                        ?: ("Host " + host.ip.substringAfterLast("."))
+                                                    onAddEndpointFromTool(label, host.ip, targetPort, "LAN", type)
+                                                    globalFeedback = context.getString(R.string.tool_added_notice, host.ip)
+                                                }
+                                        ) {
                                             Text(
-                                                text = subtitle,
-                                                color = NocColors.TextSecondary,
-                                                fontFamily = FontFamily.Monospace,
+                                                text = stringResource(R.string.tool_add_monitor),
+                                                color = accent,
                                                 fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val targetPort = host.openPort ?: 80
-                                            val type = when (targetPort) {
-                                                443 -> CheckType.HTTPS
-                                                80 -> CheckType.HTTP
-                                                else -> CheckType.TCP
-                                            }
-                                            val label = host.hostname?.substringBefore(".") ?: ("Host " + host.ip.substringAfterLast("."))
-                                            onAddEndpointFromTool(label, host.ip, targetPort, "LAN", type)
-                                            globalFeedback = context.getString(R.string.tool_added_notice, host.ip)
-                                        },
-                                        border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.7f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.tool_add_monitor),
-                                            color = NocColors.NeonBlue,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
                                     }
                                 }
                             }
@@ -448,8 +603,8 @@ fun ToolsTab(
                 NetworkToolSection.PORTS -> {
                     item(key = "ports_controls") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = NocColors.SurfaceDark,
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
                             border = cardBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -458,7 +613,7 @@ fun ToolsTab(
                                     text = stringResource(R.string.ports_title),
                                     color = NocColors.TextPrimary,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedTextField(
@@ -493,47 +648,59 @@ fun ToolsTab(
                                     Text(portError!!, color = NocColors.NeonRed, fontSize = 12.sp)
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Button(
-                                    onClick = {
-                                        val host = portTargetHost.trim()
-                                        val parsedPorts = portsInput
-                                            .split(",", " ", ";")
-                                            .mapNotNull { it.trim().toIntOrNull() }
-                                            .filter { it in 1..65535 }
-                                            .distinct()
-                                        if (host.isEmpty() || parsedPorts.isEmpty()) {
-                                            portError = context.getString(R.string.ports_invalid_input)
-                                            return@Button
-                                        }
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        isPortScanning = true
-                                        portResults = emptyList()
-                                        scope.launch {
-                                            portResults = NetworkTools.scanPorts(host, parsedPorts)
-                                            isPortScanning = false
-                                        }
-                                    },
-                                    enabled = !isPortScanning,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = NocColors.NeonPurple,
-                                        disabledContainerColor = NocColors.SurfaceElevated
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (isPortScanning) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(15.dp),
-                                            color = NocColors.NeonPurpleLight,
-                                            strokeWidth = 2.dp
+
+                                val portBtnInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressBounce(portBtnInteraction, 0.97f)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (!isPortScanning) NocColors.PillPurpleGradient
+                                            else Brush.horizontalGradient(listOf(NocColors.SurfaceElevated, NocColors.SurfaceElevated))
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        .clickable(
+                                            interactionSource = portBtnInteraction,
+                                            indication = LocalIndication.current,
+                                            enabled = !isPortScanning
+                                        ) {
+                                            val host = portTargetHost.trim()
+                                            val parsedPorts = portsInput
+                                                .split(",", " ", ";")
+                                                .mapNotNull { it.trim().toIntOrNull() }
+                                                .filter { it in 1..65535 }
+                                                .distinct()
+                                            if (host.isEmpty() || parsedPorts.isEmpty()) {
+                                                portError = context.getString(R.string.ports_invalid_input)
+                                                return@clickable
+                                            }
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            isPortScanning = true
+                                            portResults = emptyList()
+                                            scope.launch {
+                                                portResults = NetworkTools.scanPorts(host, parsedPorts)
+                                                isPortScanning = false
+                                            }
+                                        }
+                                        .padding(vertical = 12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isPortScanning) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                color = NocColors.NeonPurpleLight,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(if (isPortScanning) R.string.ports_scanning else R.string.ports_scan_action),
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    Text(
-                                        text = stringResource(if (isPortScanning) R.string.ports_scanning else R.string.ports_scan_action),
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
                                 }
 
                                 if (portResults.isNotEmpty()) {
@@ -541,7 +708,7 @@ fun ToolsTab(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
                                         text = stringResource(R.string.ports_summary, openCount, portResults.size),
-                                        color = if (openCount > 0) NocColors.NeonGreen else NocColors.TextSecondary,
+                                        color = if (openCount > 0) NocColors.NeonMint else NocColors.TextSecondary,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -551,78 +718,100 @@ fun ToolsTab(
                         }
                     }
 
-                    items(portResults, key = { it.port }) { item ->
-                        val accent = if (item.isOpen) NocColors.NeonGreen else NocColors.TextMuted
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (item.isOpen) NocColors.GreenTintBg.copy(alpha = 0.5f) else NocColors.SurfaceDark,
-                            border = BorderStroke(1.dp, if (item.isOpen) NocColors.NeonGreen.copy(alpha = 0.4f) else NocColors.BorderSubtle.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
+                    itemsIndexed(portResults, key = { _, item -> item.port }) { idx, item ->
+                        val accent = if (item.isOpen) NocColors.NeonMint else NocColors.TextMuted
+                        val addInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .staggeredFadeSlide(idx)
+                                .neonCardGlow(
+                                    glowColor = accent,
+                                    cornerRadius = 16.dp,
+                                    glowAlpha = if (item.isOpen) 0.18f else 0f
+                                )
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (item.isOpen) NocColors.GreenTintBg.copy(alpha = 0.48f) else NocColors.SurfaceCard,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (item.isOpen) NocColors.NeonMint.copy(alpha = 0.6f)
+                                    else NocColors.BorderSubtle.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(accent)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "${item.port} • ${item.serviceName}",
-                                            color = NocColors.TextPrimary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(accent)
                                         )
-                                        Text(
-                                            text = if (item.isOpen) {
-                                                stringResource(R.string.ports_open_label) + " • ${item.latencyMs ?: 0} ms"
-                                            } else {
-                                                stringResource(R.string.ports_closed_label)
-                                            },
-                                            color = accent,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp
-                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = "${item.port} • ${item.serviceName}",
+                                                color = NocColors.TextPrimary,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = if (item.isOpen) {
+                                                    stringResource(R.string.ports_open_label) + " • ${item.latencyMs ?: 0} ms"
+                                                } else {
+                                                    stringResource(R.string.ports_closed_label)
+                                                },
+                                                color = accent,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp
+                                            )
+                                        }
                                     }
-                                }
 
-                                if (item.isOpen) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val cleanHost = portTargetHost.trim()
-                                                .removePrefix("http://")
-                                                .removePrefix("https://")
-                                                .substringBefore("/")
-                                                .substringBefore(":")
-                                            val type = when (item.port) {
-                                                443, 8443 -> CheckType.HTTPS
-                                                80, 8080 -> CheckType.HTTP
-                                                else -> CheckType.TCP
-                                            }
-                                            val nodeName = "$cleanHost (${item.serviceName})"
-                                            onAddEndpointFromTool(nodeName, cleanHost, item.port, "Scan", type)
-                                            globalFeedback = context.getString(R.string.tool_added_notice, "$cleanHost:${item.port}")
-                                        },
-                                        border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.7f)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.tool_add_monitor),
-                                            color = NocColors.NeonBlue,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                    if (item.isOpen) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = NocColors.BgDark.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, NocColors.NeonMint.copy(alpha = 0.72f)),
+                                            modifier = Modifier
+                                                .pressBounce(addInteraction, 0.94f)
+                                                .clickable(
+                                                    interactionSource = addInteraction,
+                                                    indication = LocalIndication.current
+                                                ) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val cleanHost = portTargetHost.trim()
+                                                        .removePrefix("http://")
+                                                        .removePrefix("https://")
+                                                        .substringBefore("/")
+                                                        .substringBefore(":")
+                                                    val type = when (item.port) {
+                                                        443, 8443 -> CheckType.HTTPS
+                                                        80, 8080 -> CheckType.HTTP
+                                                        else -> CheckType.TCP
+                                                    }
+                                                    val nodeName = "$cleanHost (${item.serviceName})"
+                                                    onAddEndpointFromTool(nodeName, cleanHost, item.port, "Scan", type)
+                                                    globalFeedback = context.getString(R.string.tool_added_notice, "$cleanHost:${item.port}")
+                                                }
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.tool_add_monitor),
+                                                color = NocColors.NeonMint,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -633,8 +822,8 @@ fun ToolsTab(
                 NetworkToolSection.SSL -> {
                     item(key = "public_ip_card") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = NocColors.SurfaceDark,
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
                             border = cardBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -656,7 +845,7 @@ fun ToolsTab(
                                             text = stringResource(R.string.public_ip_title),
                                             color = NocColors.TextPrimary,
                                             fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
 
@@ -701,7 +890,7 @@ fun ToolsTab(
                                             },
                                             color = NocColors.TextPrimary,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 15.sp,
+                                            fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -725,7 +914,7 @@ fun ToolsTab(
                                 }
 
                                 Spacer(modifier = Modifier.height(8.dp))
-                                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.5f))
+                                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.55f))
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 Text(
@@ -740,8 +929,8 @@ fun ToolsTab(
 
                     item(key = "ssl_inspector_card") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = NocColors.SurfaceDark,
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
                             border = cardBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -758,7 +947,7 @@ fun ToolsTab(
                                         text = stringResource(R.string.ssl_title),
                                         color = NocColors.TextPrimary,
                                         fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -776,44 +965,56 @@ fun ToolsTab(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Button(
-                                    onClick = {
-                                        if (sslHostInput.isBlank()) return@Button
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        isCheckingSsl = true
-                                        sslError = null
-                                        sslResult = null
-                                        scope.launch {
-                                            val info = NetworkTools.inspectSslCertificate(sslHostInput)
-                                            if (info != null) {
-                                                sslResult = info
-                                            } else {
-                                                sslError = context.getString(R.string.ssl_error)
-                                            }
-                                            isCheckingSsl = false
-                                        }
-                                    },
-                                    enabled = sslHostInput.isNotBlank() && !isCheckingSsl,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = NocColors.NeonPurple,
-                                        disabledContainerColor = NocColors.SurfaceElevated
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (isCheckingSsl) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(15.dp),
-                                            color = NocColors.NeonPurpleLight,
-                                            strokeWidth = 2.dp
+
+                                val sslBtnInteraction = remember { MutableInteractionSource() }
+                                val sslEnabled = sslHostInput.isNotBlank() && !isCheckingSsl
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressBounce(sslBtnInteraction, 0.97f)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (sslEnabled) NocColors.PillPurpleGradient
+                                            else Brush.horizontalGradient(listOf(NocColors.SurfaceElevated, NocColors.SurfaceElevated))
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        .clickable(
+                                            interactionSource = sslBtnInteraction,
+                                            indication = LocalIndication.current,
+                                            enabled = sslEnabled
+                                        ) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            isCheckingSsl = true
+                                            sslError = null
+                                            sslResult = null
+                                            scope.launch {
+                                                val info = NetworkTools.inspectSslCertificate(sslHostInput)
+                                                if (info != null) {
+                                                    sslResult = info
+                                                } else {
+                                                    sslError = context.getString(R.string.ssl_error)
+                                                }
+                                                isCheckingSsl = false
+                                            }
+                                        }
+                                        .padding(vertical = 12.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isCheckingSsl) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                color = NocColors.NeonPurpleLight,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            text = stringResource(if (isCheckingSsl) R.string.ssl_checking else R.string.ssl_check_action),
+                                            color = if (sslEnabled) Color.White else NocColors.TextMuted,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    Text(
-                                        text = stringResource(if (isCheckingSsl) R.string.ssl_checking else R.string.ssl_check_action),
-                                        color = Color.White,
-                                        fontSize = 13.sp
-                                    )
                                 }
 
                                 if (sslError != null) {
@@ -827,34 +1028,44 @@ fun ToolsTab(
                                     val daysColor = when {
                                         cert.daysRemaining <= 14 -> NocColors.NeonRed
                                         cert.daysRemaining <= 30 -> NocColors.NeonAmber
-                                        else -> NocColors.NeonGreen
+                                        else -> NocColors.NeonMint
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = NocColors.BgDark,
-                                        border = BorderStroke(1.dp, daysColor.copy(alpha = 0.45f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = if (cert.daysRemaining < 0) {
-                                                    stringResource(R.string.ssl_expired)
-                                                } else {
-                                                    stringResource(R.string.ssl_days_remaining, cert.daysRemaining)
-                                                },
-                                                color = daysColor,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .neonCardGlow(
+                                                glowColor = daysColor,
+                                                cornerRadius = 14.dp,
+                                                glowAlpha = 0.18f
                                             )
-                                            SslDetailRow(stringResource(R.string.ssl_subject_label), cert.subjectCn)
-                                            SslDetailRow(stringResource(R.string.ssl_issuer_label), cert.issuerCn)
-                                            SslDetailRow(stringResource(R.string.ssl_valid_from_label), cert.validFrom)
-                                            SslDetailRow(stringResource(R.string.ssl_valid_until_label), cert.validUntil)
-                                            SslDetailRow(stringResource(R.string.ssl_protocol_label), "${cert.protocol} • :${cert.port}")
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = NocColors.BgDark,
+                                            border = BorderStroke(1.dp, daysColor.copy(alpha = 0.55f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (cert.daysRemaining < 0) {
+                                                        stringResource(R.string.ssl_expired)
+                                                    } else {
+                                                        stringResource(R.string.ssl_days_remaining, cert.daysRemaining)
+                                                    },
+                                                    color = daysColor,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                SslDetailRow(stringResource(R.string.ssl_subject_label), cert.subjectCn)
+                                                SslDetailRow(stringResource(R.string.ssl_issuer_label), cert.issuerCn)
+                                                SslDetailRow(stringResource(R.string.ssl_valid_from_label), cert.validFrom)
+                                                SslDetailRow(stringResource(R.string.ssl_valid_until_label), cert.validUntil)
+                                                SslDetailRow(stringResource(R.string.ssl_protocol_label), "${cert.protocol} • :${cert.port}")
+                                            }
                                         }
                                     }
                                 }
@@ -866,8 +1077,8 @@ fun ToolsTab(
                 NetworkToolSection.WOL -> {
                     item(key = "wol_form") {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = NocColors.SurfaceDark,
+                            shape = RoundedCornerShape(18.dp),
+                            color = NocColors.SurfaceCard,
                             border = cardBorder,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -876,7 +1087,7 @@ fun ToolsTab(
                                     text = stringResource(R.string.wol_title),
                                     color = NocColors.TextPrimary,
                                     fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -933,42 +1144,57 @@ fun ToolsTab(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = {
-                                            val normalized = NetworkTools.normalizeMac(wolMac)
-                                            if (normalized == null) {
-                                                wolFeedback = context.getString(R.string.wol_invalid_mac) to false
-                                                return@Button
-                                            }
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            scope.launch {
-                                                val ok = NetworkTools.sendWakeOnLan(
-                                                    macAddress = normalized,
-                                                    broadcastIp = wolBroadcast,
-                                                    port = wolPort.toIntOrNull() ?: 9
-                                                )
-                                                wolFeedback = if (ok) {
-                                                    context.getString(R.string.wol_sent_success, normalized) to true
-                                                } else {
-                                                    context.getString(R.string.wol_send_error) to false
+                                    val wakeInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .pressBounce(wakeInteraction, 0.96f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(NocColors.PillPurpleGradient)
+                                            .clickable(
+                                                interactionSource = wakeInteraction,
+                                                indication = LocalIndication.current
+                                            ) {
+                                                val normalized = NetworkTools.normalizeMac(wolMac)
+                                                if (normalized == null) {
+                                                    wolFeedback = context.getString(R.string.wol_invalid_mac) to false
+                                                    return@clickable
+                                                }
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                scope.launch {
+                                                    val ok = NetworkTools.sendWakeOnLan(
+                                                        macAddress = normalized,
+                                                        broadcastIp = wolBroadcast,
+                                                        port = wolPort.toIntOrNull() ?: 9
+                                                    )
+                                                    wolFeedback = if (ok) {
+                                                        context.getString(R.string.wol_sent_success, normalized) to true
+                                                    } else {
+                                                        context.getString(R.string.wol_send_error) to false
+                                                    }
                                                 }
                                             }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1.3f)
+                                            .padding(vertical = 12.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.PowerSettingsNew,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.wol_send_action), color = Color.White, fontSize = 13.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PowerSettingsNew,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.wol_send_action),
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
 
                                     OutlinedButton(
@@ -992,8 +1218,8 @@ fun ToolsTab(
                                             wolName = ""
                                             wolMac = ""
                                         },
-                                        border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.7f)),
-                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.72f)),
+                                        shape = RoundedCornerShape(50),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(
@@ -1011,7 +1237,7 @@ fun ToolsTab(
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
                                         text = wolFeedback!!.first,
-                                        color = if (wolFeedback!!.second) NocColors.NeonGreen else NocColors.NeonRed,
+                                        color = if (wolFeedback!!.second) NocColors.NeonMint else NocColors.NeonRed,
                                         fontSize = 12.sp
                                     )
                                 }
@@ -1023,79 +1249,90 @@ fun ToolsTab(
                         item(key = "wol_saved_header") {
                             Text(
                                 text = stringResource(R.string.wol_saved_title),
-                                color = NocColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                color = NocColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
 
-                        items(wolDevices, key = { it.id }) { device ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = NocColors.SurfaceDark,
-                                border = cardBorder,
-                                modifier = Modifier.fillMaxWidth()
+                        itemsIndexed(wolDevices, key = { _, d -> d.id }) { idx, device ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .staggeredFadeSlide(idx)
+                                    .neonCardGlow(
+                                        glowColor = NocColors.NeonBlue,
+                                        cornerRadius = 16.dp,
+                                        glowAlpha = 0.14f
+                                    )
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = NocColors.SurfaceCard,
+                                    border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.48f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = device.name,
-                                            color = NocColors.TextPrimary,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${device.macAddress} • ${device.broadcastIp}:${device.port}",
-                                            color = NocColors.TextSecondary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                scope.launch {
-                                                    val ok = NetworkTools.sendWakeOnLan(
-                                                        macAddress = device.macAddress,
-                                                        broadcastIp = device.broadcastIp,
-                                                        port = device.port
-                                                    )
-                                                    wolFeedback = if (ok) {
-                                                        context.getString(R.string.wol_sent_success, device.name) to true
-                                                    } else {
-                                                        context.getString(R.string.wol_send_error) to false
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.PowerSettingsNew,
-                                                contentDescription = stringResource(R.string.wol_send_action),
-                                                tint = NocColors.NeonGreen
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = device.name,
+                                                color = NocColors.TextPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${device.macAddress} • ${device.broadcastIp}:${device.port}",
+                                                color = NocColors.TextSecondary,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp
                                             )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                val remaining = wolDevices.filterNot { it.id == device.id }
-                                                wolDevices = remaining
-                                                storage.saveWolDevices(context, remaining)
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    scope.launch {
+                                                        val ok = NetworkTools.sendWakeOnLan(
+                                                            macAddress = device.macAddress,
+                                                            broadcastIp = device.broadcastIp,
+                                                            port = device.port
+                                                        )
+                                                        wolFeedback = if (ok) {
+                                                            context.getString(R.string.wol_sent_success, device.name) to true
+                                                        } else {
+                                                            context.getString(R.string.wol_send_error) to false
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.PowerSettingsNew,
+                                                    contentDescription = stringResource(R.string.wol_send_action),
+                                                    tint = NocColors.NeonMint
+                                                )
                                             }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
-                                                contentDescription = stringResource(R.string.action_delete),
-                                                tint = NocColors.NeonRed
-                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    val remaining = wolDevices.filterNot { it.id == device.id }
+                                                    wolDevices = remaining
+                                                    storage.saveWolDevices(context, remaining)
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = stringResource(R.string.action_delete),
+                                                    tint = NocColors.NeonRed
+                                                )
+                                            }
                                         }
                                     }
                                 }

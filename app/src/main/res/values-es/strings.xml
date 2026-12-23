@@ -222,4 +222,25 @@
     <string name="widget_no_checks">Toca refrescar para probar</string>
     <string name="widget_refresh_desc">Refrescar nodos</string>
     <string name="widget_paused_count">%1$d pausados</string>
+    <string name="kpi_endpoints_up">Nodos en línea</string>
+    <string name="kpi_unreachable">Sin respuesta</string>
+    <string name="kpi_avg_ping">Ping promedio</string>
+    <string name="filter_status_active">Activos</string>
+    <string name="badge_offline">CAÍDO</string>
+    <string name="badge_crit">CRIT</string>
+    <string name="label_last_seen">ÚLTIMO: %1$s</string>
+    <string name="detail_latency_window">LATENCIA (%1$s)</string>
+    <string name="detail_avg_max">Prom: %1$s • Máx: %2$s</string>
+    <string name="metric_latency">LATENCIA</string>
+    <string name="metric_packet_loss">PÉRDIDA</string>
+    <string name="metric_jitter">JITTER</string>
+    <string name="status_optimal">Óptimo</string>
+    <string name="status_stable">Estable</string>
+    <string name="status_degraded">Degradado</string>
+    <string name="status_high">Alto</string>
+    <string name="action_test_connection">Probar conexión</string>
+    <string name="lan_scan_subtitle">Escanea el rango de tu red local</string>
+    <string name="lan_scan_button">Escanear red</string>
+    <string name="lan_probing_host">Probando %1$s...</string>
+    <string name="lan_discovered_title">Equipos detectados (%1$d)</string>
 </resources>

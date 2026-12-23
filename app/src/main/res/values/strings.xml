@@ -222,4 +222,25 @@
     <string name="widget_no_checks">Tap refresh to check</string>
     <string name="widget_refresh_desc">Refresh nodes</string>
     <string name="widget_paused_count">%1$d paused</string>
+    <string name="kpi_endpoints_up">Endpoints up</string>
+    <string name="kpi_unreachable">Unreachable</string>
+    <string name="kpi_avg_ping">Avg ping</string>
+    <string name="filter_status_active">Active</string>
+    <string name="badge_offline">OFFLINE</string>
+    <string name="badge_crit">CRIT</string>
+    <string name="label_last_seen">LAST SEEN: %1$s</string>
+    <string name="detail_latency_window">LATENCY (%1$s)</string>
+    <string name="detail_avg_max">Avg: %1$s • Max: %2$s</string>
+    <string name="metric_latency">LATENCY</string>
+    <string name="metric_packet_loss">PACKET LOSS</string>
+    <string name="metric_jitter">JITTER</string>
+    <string name="status_optimal">Optimal</string>
+    <string name="status_stable">Stable</string>
+    <string name="status_degraded">Degraded</string>
+    <string name="status_high">High</string>
+    <string name="action_test_connection">Test Connection</string>
+    <string name="lan_scan_subtitle">Scan local network range</string>
+    <string name="lan_scan_button">Scan Network</string>
+    <string name="lan_probing_host">Probing %1$s...</string>
+    <string name="lan_discovered_title">Discovered Hosts (%1$d)</string>
 </resources>
