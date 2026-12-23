@@ -140,4 +140,7 @@
     <string name="report_copied_notice">Reporte copiado al portapapeles</string>
     <string name="share_csv_title">Compartir CSV de Pocket NOC</string>
     <string name="share_json_title">Compartir respaldo de Pocket NOC</string>
+    <string name="action_select_json_file">Seleccionar archivo .json</string>
+    <string name="import_or_paste_label">O pega el texto JSON abajo</string>
+    <string name="import_file_read_error">No se pudo leer el archivo seleccionado</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.pocketnoc.data
 
 import android.content.Context
+import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LatencySample
@@ -8,6 +9,9 @@ import com.pocketnoc.model.NetworkProfile
 import com.pocketnoc.model.ServiceStatus
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 private const val PREFS_NAME = "pocket_noc_prefs"
@@ -46,6 +50,17 @@ fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, ac
     profiles.forEach { profile ->
         val epArr = JSONArray()
         profile.endpoints.forEach { ep ->
+            val histArr = JSONArray()
+            ep.history.takeLast(30).forEach { rec ->
+                histArr.put(
+                    JSONObject().apply {
+                        put("timestamp", rec.timestamp)
+                        put("latencyMs", rec.latencyMs ?: JSONObject.NULL)
+                        put("status", rec.status.name)
+                        put("httpCode", rec.httpCode ?: JSONObject.NULL)
+                    }
+                )
+            }
             epArr.put(
                 JSONObject().apply {
                     put("id", ep.id)
@@ -58,6 +73,7 @@ fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, ac
                     put("latencyMs", ep.latencyMs ?: JSONObject.NULL)
                     put("httpCode", ep.httpCode ?: JSONObject.NULL)
                     put("lastChecked", ep.lastChecked)
+                    put("history", histArr)
                 }
             )
         }
@@ -72,7 +88,7 @@ fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, ac
     prefs.edit()
         .putString(KEY_PROFILES, arr.toString())
         .putString(KEY_ACTIVE_PROFILE_ID, activeProfileId)
-        .apply()
+        .commit()
 }
 
 fun NocStorage.appendLatencySample(
@@ -97,7 +113,7 @@ fun NocStorage.appendLatencySample(
             }
         )
     }
-    prefs.edit().putString(KEY_HISTORY_PREFIX + endpointId, arr.toString()).apply()
+    prefs.edit().putString(KEY_HISTORY_PREFIX + endpointId, arr.toString()).commit()
 }
 
 fun NocStorage.loadLatencySamples(context: Context, endpointId: String): List<LatencySample> {
@@ -125,6 +141,28 @@ fun NocStorage.loadLatencySamples(context: Context, endpointId: String): List<La
     }.getOrDefault(emptyList())
 }
 
+fun NocStorage.hydrateEndpointsHistory(context: Context, list: List<Endpoint>): List<Endpoint> {
+    val legacyById = loadEndpoints().associateBy { it.id }
+    val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    return list.map { ep ->
+        val samples = loadLatencySamples(context, ep.id).takeLast(30)
+        val fromSamples = samples.map { s ->
+            CheckRecord(
+                timestamp = timeFmt.format(Date(s.timestampEpochMs)),
+                latencyMs = s.latencyMs,
+                status = s.status,
+                httpCode = s.httpCode
+            )
+        }
+        val legacyHistory = legacyById[ep.id]?.history.orEmpty()
+        val bestHistory = listOf(fromSamples, ep.history, legacyHistory)
+            .maxByOrNull { it.size }
+            .orEmpty()
+            .takeLast(30)
+        ep.copy(history = bestHistory)
+    }
+}
+
 private fun parseProfiles(raw: String): List<NetworkProfile> {
     return runCatching {
         val arr = JSONArray(raw)
@@ -135,6 +173,24 @@ private fun parseProfiles(raw: String): List<NetworkProfile> {
                 val eps = buildList {
                     for (j in 0 until epArr.length()) {
                         val e = epArr.getJSONObject(j)
+                        val histArr = e.optJSONArray("history")
+                        val histList = buildList {
+                            if (histArr != null) {
+                                for (k in 0 until histArr.length()) {
+                                    val h = histArr.getJSONObject(k)
+                                    add(
+                                        CheckRecord(
+                                            timestamp = h.optString("timestamp", "--:--:--"),
+                                            latencyMs = if (h.isNull("latencyMs")) null else h.optLong("latencyMs"),
+                                            status = runCatching {
+                                                ServiceStatus.valueOf(h.optString("status", "UNKNOWN"))
+                                            }.getOrDefault(ServiceStatus.UNKNOWN),
+                                            httpCode = if (h.isNull("httpCode")) null else h.optInt("httpCode")
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         add(
                             Endpoint(
                                 id = e.optString("id", UUID.randomUUID().toString()),
@@ -148,7 +204,8 @@ private fun parseProfiles(raw: String): List<NetworkProfile> {
                                     .getOrDefault(ServiceStatus.UNKNOWN),
                                 latencyMs = if (e.isNull("latencyMs")) null else e.optLong("latencyMs"),
                                 httpCode = if (e.isNull("httpCode")) null else e.optInt("httpCode"),
-                                lastChecked = e.optString("lastChecked", "--")
+                                lastChecked = e.optString("lastChecked", "--"),
+                                history = histList
                             )
                         )
                     }

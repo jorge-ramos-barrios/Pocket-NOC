@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -13,9 +15,16 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pocketnoc.MainActivity
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.data.appendLatencySample
+import com.pocketnoc.data.ensureDefaultProfiles
+import com.pocketnoc.data.getActiveProfileId
+import com.pocketnoc.data.hydrateEndpointsHistory
+import com.pocketnoc.data.saveProfiles
 import com.pocketnoc.model.AlertEvent
+import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.ui.wrapLanguageContext
@@ -34,14 +43,35 @@ class MonitorWorker(
         val localizedCtx = wrapLanguageContext(applicationContext)
         val storage = NocStorage(applicationContext)
         val settings = storage.loadSettings()
-        val currentEndpoints = storage.loadEndpoints()
-        if (currentEndpoints.isEmpty()) return Result.success()
 
+        val profiles = storage.ensureDefaultProfiles(
+            context = applicationContext,
+            defaultHomeName = localizedCtx.getString(R.string.profile_default_home),
+            defaultTestsName = localizedCtx.getString(R.string.profile_default_tests)
+        )
+        val activeProfileId = storage.getActiveProfileId(applicationContext)
+        val activeProfile = profiles.find { it.id == activeProfileId } ?: profiles.firstOrNull()
+        val rawEndpoints = activeProfile?.endpoints?.ifEmpty { storage.loadEndpoints() } ?: storage.loadEndpoints()
+        if (rawEndpoints.isEmpty()) return Result.success()
+
+        val currentEndpoints = storage.hydrateEndpointsHistory(applicationContext, rawEndpoints)
         val alerts = storage.loadAlerts().toMutableList()
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
 
         val updatedEndpoints = currentEndpoints.map { ep ->
             val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
+
+            storage.appendLatencySample(
+                context = applicationContext,
+                endpointId = checked.id,
+                sample = LatencySample(
+                    timestampEpochMs = System.currentTimeMillis(),
+                    latencyMs = checked.latencyMs,
+                    status = checked.status,
+                    httpCode = checked.httpCode
+                ),
+                maxSamples = 200
+            )
 
             if (ep.status != ServiceStatus.DOWN && checked.status == ServiceStatus.DOWN) {
                 val msg = checked.httpCode?.let {
@@ -61,7 +91,7 @@ class MonitorWorker(
                 sendNotification(
                     localizedCtx,
                     localizedCtx.getString(R.string.notif_node_down, checked.name),
-                    "${checked.host}:${checked.port} —$msg"
+                    "${checked.host}:${checked.port} — $msg"
                 )
             } else if (ep.status == ServiceStatus.DOWN && checked.status == ServiceStatus.UP) {
                 val msg = localizedCtx.getString(R.string.alert_recovered, checked.latencyMs ?: 0L)
@@ -79,7 +109,7 @@ class MonitorWorker(
                 sendNotification(
                     localizedCtx,
                     localizedCtx.getString(R.string.notif_node_recovered, checked.name),
-                    "${checked.host}:${checked.port} —$msg"
+                    "${checked.host}:${checked.port} — $msg"
                 )
             }
 
@@ -87,6 +117,12 @@ class MonitorWorker(
         }
 
         storage.saveEndpoints(updatedEndpoints)
+        if (activeProfile != null) {
+            val updatedProfiles = profiles.map { profile ->
+                if (profile.id == activeProfile.id) profile.copy(endpoints = updatedEndpoints) else profile
+            }
+            storage.saveProfiles(applicationContext, updatedProfiles, activeProfile.id)
+        }
         storage.saveAlerts(alerts)
         return Result.success()
     }
@@ -108,10 +144,21 @@ class MonitorWorker(
         )
         manager.createNotificationChannel(channel)
 
+        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = Notification.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(content)
+            .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
 

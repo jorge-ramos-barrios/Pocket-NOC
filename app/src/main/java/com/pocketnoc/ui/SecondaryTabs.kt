@@ -1,6 +1,8 @@
 package com.pocketnoc.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
@@ -436,6 +439,53 @@ fun SettingsTab(
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+
+    fun applyImportedJson(rawJson: String): Boolean {
+        val clean = rawJson.removePrefix("\uFEFF")
+        return when (val result = storage.importFullBackupJson(clean)) {
+            is BackupImportResult.FullProfiles -> {
+                onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds)
+                val totalNodes = result.profiles.sumOf { it.endpoints.size }
+                statusMessage = context.getString(
+                    R.string.import_profiles_success,
+                    result.profiles.size,
+                    totalNodes
+                )
+                importError = null
+                showImportDialog = false
+                true
+            }
+            is BackupImportResult.LegacyEndpoints -> {
+                onImportEndpoints(result.endpoints)
+                statusMessage = context.getString(R.string.import_success_count, result.endpoints.size)
+                importError = null
+                showImportDialog = false
+                true
+            }
+            null -> {
+                importError = context.getString(R.string.import_invalid_json)
+                false
+            }
+        }
+    }
+
+    val jsonFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val fileContent = runCatching {
+                context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            }.getOrNull()
+            if (fileContent != null) {
+                applyImportedJson(fileContent)
+            } else {
+                importError = context.getString(R.string.import_file_read_error)
+            }
+        }
+    }
 
     val warningOptions = listOf(100L, 150L, 250L, 400L)
     val criticalOptions = listOf(300L, 500L, 800L, 1000L)
@@ -789,7 +839,7 @@ fun SettingsTab(
                     }
 
                     Button(
-                        onClick = { showImportDialog = true },
+                        onClick = { importError = null; showImportDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
@@ -880,9 +930,11 @@ fun SettingsTab(
 
     if (showImportDialog) {
         var jsonInput by remember { mutableStateOf("") }
-        var errorText by remember { mutableStateOf<String?>(null) }
 
-        Dialog(onDismissRequest = { showImportDialog = false }) {
+        Dialog(onDismissRequest = {
+            importError = null
+            showImportDialog = false
+        }) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = NocColors.SurfaceDark,
@@ -895,12 +947,45 @@ fun SettingsTab(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            importError = null
+                            jsonFilePicker.launch(arrayOf("*/*"))
+                        },
+                        border = BorderStroke(1.dp, NocColors.NeonBlue),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            tint = NocColors.NeonBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.action_select_json_file),
+                            color = NocColors.NeonBlue,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.import_or_paste_label),
+                        color = NocColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = {
                             jsonInput = it
-                            errorText = null
+                            importError = null
                         },
                         label = { Text(stringResource(R.string.import_json_hint)) },
                         minLines = 4,
@@ -913,43 +998,29 @@ fun SettingsTab(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (errorText != null) {
+                    if (importError != null) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(errorText!!, color = NocColors.NeonRed, fontSize = 12.sp)
+                        Text(importError!!, color = NocColors.NeonRed, fontSize = 12.sp)
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { showImportDialog = false }) {
+                        TextButton(onClick = {
+                            importError = null
+                            showImportDialog = false
+                        }) {
                             Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
-                            onClick = {
-                                when (val result = storage.importFullBackupJson(jsonInput)) {
-                                    is BackupImportResult.FullProfiles -> {
-                                        onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds)
-                                        val totalNodes = result.profiles.sumOf { it.endpoints.size }
-                                        statusMessage = context.getString(
-                                            R.string.import_profiles_success,
-                                            result.profiles.size,
-                                            totalNodes
-                                        )
-                                        showImportDialog = false
-                                    }
-                                    is BackupImportResult.LegacyEndpoints -> {
-                                        onImportEndpoints(result.endpoints)
-                                        statusMessage = context.getString(R.string.import_success_count, result.endpoints.size)
-                                        showImportDialog = false
-                                    }
-                                    null -> {
-                                        errorText = context.getString(R.string.import_invalid_json)
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple)
+                            onClick = { applyImportedJson(jsonInput) },
+                            enabled = jsonInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NocColors.NeonPurple,
+                                disabledContainerColor = NocColors.SurfaceElevated
+                            )
                         ) {
                             Text(stringResource(R.string.action_import), color = Color.White)
                         }

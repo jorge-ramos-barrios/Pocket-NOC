@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,7 @@ import com.pocketnoc.data.loadLatencyThresholds
 import com.pocketnoc.data.saveLatencyThresholds
 import com.pocketnoc.data.loadLatencySamples
 import com.pocketnoc.data.getActiveProfileId
+import com.pocketnoc.data.hydrateEndpointsHistory
 import com.pocketnoc.data.ensureDefaultProfiles
 import com.pocketnoc.data.appendLatencySample
 import com.pocketnoc.model.AlertEvent
@@ -95,28 +99,7 @@ fun PocketNocApp(storage: NocStorage) {
     }
 
     fun hydrateHistory(list: List<Endpoint>): List<Endpoint> {
-        val legacyById = storage.loadEndpoints().associateBy { it.id }
-        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        return list.map { ep ->
-            if (ep.history.isNotEmpty()) {
-                ep
-            } else {
-                val samples = storage.loadLatencySamples(context, ep.id).takeLast(30)
-                val restored = if (samples.isNotEmpty()) {
-                    samples.map { s ->
-                        CheckRecord(
-                            timestamp = timeFmt.format(Date(s.timestampEpochMs)),
-                            latencyMs = s.latencyMs,
-                            status = s.status,
-                            httpCode = s.httpCode
-                        )
-                    }
-                } else {
-                    legacyById[ep.id]?.history ?: emptyList()
-                }
-                ep.copy(history = restored)
-            }
-        }
+        return storage.hydrateEndpointsHistory(context, list)
     }
 
     val initialProfiles = remember {
@@ -268,6 +251,39 @@ fun PocketNocApp(storage: NocStorage) {
             alerts = updatedAlerts.take(50)
             storage.saveAlerts(alerts)
             isScanning = false
+        }
+    }
+
+    DisposableEffect(context) {
+        val owner = context as? LifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && !isScanning) {
+                    val refreshedProfiles = storage.ensureDefaultProfiles(
+                        context = context,
+                        defaultHomeName = context.getString(R.string.profile_default_home),
+                        defaultTestsName = context.getString(R.string.profile_default_tests)
+                    )
+                    val resolvedActiveId = if (refreshedProfiles.any { it.id == activeProfileId }) {
+                        activeProfileId
+                    } else {
+                        storage.getActiveProfileId(context).let { saved ->
+                            if (refreshedProfiles.any { it.id == saved }) saved else refreshedProfiles.first().id
+                        }
+                    }
+                    val refreshedList = refreshedProfiles.find { it.id == resolvedActiveId }?.endpoints ?: emptyList()
+                    profiles = refreshedProfiles
+                    activeProfileId = resolvedActiveId
+                    endpoints = hydrateHistory(refreshedList)
+                    alerts = storage.loadAlerts()
+                    thresholds = storage.loadLatencyThresholds(context)
+                    netInfo = safeNetInfo()
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
         }
     }
 
@@ -658,7 +674,8 @@ private fun MonitorTabContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp)
+            .padding(top = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -702,214 +719,225 @@ private fun MonitorTabContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 88.dp)
         ) {
-            items(profiles, key = { it.id }) { profile ->
-                val isSelected = profile.id == activeProfileId
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectProfile(profile.id) },
-                    label = { Text(profile.name, fontSize = 12.sp) },
-                    trailingIcon = if (isSelected && profiles.size > 1) {
-                        {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = stringResource(R.string.action_delete),
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { onRequestDeleteProfile(profile) }
+            item(key = "profiles_bar") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(profiles, key = { it.id }) { profile ->
+                        val isSelected = profile.id == activeProfileId
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectProfile(profile.id) },
+                            label = { Text(profile.name, fontSize = 12.sp) },
+                            trailingIcon = if (isSelected && profiles.size > 1) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { onRequestDeleteProfile(profile) }
+                                    )
+                                }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonPurple.copy(alpha = 0.28f),
+                                selectedLabelColor = NocColors.NeonPurpleLight,
+                                selectedTrailingIconColor = NocColors.NeonPurpleLight,
+                                containerColor = NocColors.SurfaceDark,
+                                labelColor = NocColors.TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = NocColors.BorderSubtle,
+                                selectedBorderColor = NocColors.NeonPurpleLight
                             )
-                        }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NocColors.NeonPurple.copy(alpha = 0.28f),
-                        selectedLabelColor = NocColors.NeonPurpleLight,
-                        selectedTrailingIconColor = NocColors.NeonPurpleLight,
-                        containerColor = NocColors.SurfaceDark,
-                        labelColor = NocColors.TextSecondary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = NocColors.BorderSubtle,
-                        selectedBorderColor = NocColors.NeonPurpleLight
-                    )
-                )
+                        )
+                    }
+                    item {
+                        AssistChip(
+                            onClick = onAddProfile,
+                            label = { Text("+ " + stringResource(R.string.profile_add), fontSize = 12.sp) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = NocColors.SurfaceDark,
+                                labelColor = NocColors.NeonBlue
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = NocColors.BorderSubtle
+                            )
+                        )
+                    }
+                }
             }
-            item {
-                AssistChip(
-                    onClick = onAddProfile,
-                    label = { Text("+ " + stringResource(R.string.profile_add), fontSize = 12.sp) },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = NocColors.SurfaceDark,
-                        labelColor = NocColors.NeonBlue
-                    ),
-                    border = AssistChipDefaults.assistChipBorder(
-                        enabled = true,
-                        borderColor = NocColors.BorderSubtle
+
+            item(key = "kpi_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    KpiCard(
+                        value = "$activeCount",
+                        label = stringResource(R.string.status_active),
+                        bgColor = NocColors.GreenTintBg,
+                        borderColor = NocColors.NeonGreen.copy(alpha = 0.4f),
+                        dotColor = NocColors.NeonGreen,
+                        modifier = Modifier.weight(1f)
                     )
-                )
+                    KpiCard(
+                        value = "$downCount",
+                        label = if (downCount == 1) stringResource(R.string.status_down) else stringResource(R.string.status_downs),
+                        bgColor = NocColors.RedTintBg,
+                        borderColor = NocColors.NeonRed.copy(alpha = 0.4f),
+                        dotColor = NocColors.NeonRed,
+                        modifier = Modifier.weight(1f)
+                    )
+                    KpiLatencyCard(
+                        value = avgLatency,
+                        label = stringResource(R.string.status_latency),
+                        modifier = Modifier.weight(1.15f)
+                    )
+                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            KpiCard(
-                value = "$activeCount",
-                label = stringResource(R.string.status_active),
-                bgColor = NocColors.GreenTintBg,
-                borderColor = NocColors.NeonGreen.copy(alpha = 0.4f),
-                dotColor = NocColors.NeonGreen,
-                modifier = Modifier.weight(1f)
-            )
-            KpiCard(
-                value = "$downCount",
-                label = if (downCount == 1) stringResource(R.string.status_down) else stringResource(R.string.status_downs),
-                bgColor = NocColors.RedTintBg,
-                borderColor = NocColors.NeonRed.copy(alpha = 0.4f),
-                dotColor = NocColors.NeonRed,
-                modifier = Modifier.weight(1f)
-            )
-            KpiLatencyCard(
-                value = avgLatency,
-                label = stringResource(R.string.status_latency),
-                modifier = Modifier.weight(1.15f)
-            )
-        }
-
-        if (endpoints.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.search_nodes_hint),
-                        color = NocColors.TextMuted,
-                        fontSize = 13.sp
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = NocColors.TextMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = if (searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
+            if (endpoints.isNotEmpty()) {
+                item(key = "search_bar") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.search_nodes_hint),
+                                color = NocColors.TextMuted,
+                                fontSize = 13.sp
+                            )
+                        },
+                        leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = Icons.Outlined.Search,
                                 contentDescription = null,
-                                tint = NocColors.TextSecondary,
+                                tint = NocColors.TextMuted,
                                 modifier = Modifier.size(18.dp)
                             )
+                        },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = null,
+                                        tint = NocColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NocColors.NeonPurpleLight,
+                            unfocusedBorderColor = NocColors.BorderSubtle,
+                            focusedContainerColor = NocColors.SurfaceDark,
+                            unfocusedContainerColor = NocColors.SurfaceDark,
+                            focusedTextColor = NocColors.TextPrimary,
+                            unfocusedTextColor = NocColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                item(key = "status_filters") {
+                    val filterItems = listOf(
+                        StatusFilter.ALL to stringResource(R.string.filter_status_all),
+                        StatusFilter.DOWN to (stringResource(R.string.filter_status_down) + " (" + downCount + ")"),
+                        StatusFilter.WARNING to (stringResource(R.string.filter_status_warning) + " (" + warnCount + ")")
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(filterItems) { (filter, label) ->
+                            val isSelected = selectedStatusFilter == filter
+                            val accent = when (filter) {
+                                StatusFilter.ALL -> NocColors.NeonPurple
+                                StatusFilter.DOWN -> NocColors.NeonRed
+                                StatusFilter.WARNING -> NocColors.NeonAmber
+                            }
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectStatusFilter(filter) },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = accent.copy(alpha = 0.25f),
+                                    selectedLabelColor = NocColors.TextPrimary,
+                                    containerColor = NocColors.SurfaceDark,
+                                    labelColor = NocColors.TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSelected,
+                                    borderColor = NocColors.BorderSubtle,
+                                    selectedBorderColor = accent
+                                )
+                            )
                         }
                     }
-                } else null,
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = NocColors.NeonPurpleLight,
-                    unfocusedBorderColor = NocColors.BorderSubtle,
-                    focusedContainerColor = NocColors.SurfaceDark,
-                    unfocusedContainerColor = NocColors.SurfaceDark,
-                    focusedTextColor = NocColors.TextPrimary,
-                    unfocusedTextColor = NocColors.TextPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val filterItems = listOf(
-                    StatusFilter.ALL to stringResource(R.string.filter_status_all),
-                    StatusFilter.DOWN to (stringResource(R.string.filter_status_down) + " (" + downCount + ")"),
-                    StatusFilter.WARNING to (stringResource(R.string.filter_status_warning) + " (" + warnCount + ")")
-                )
-                filterItems.forEach { (filter, label) ->
-                    val isSelected = selectedStatusFilter == filter
-                    val accent = when (filter) {
-                        StatusFilter.ALL -> NocColors.NeonPurple
-                        StatusFilter.DOWN -> NocColors.NeonRed
-                        StatusFilter.WARNING -> NocColors.NeonAmber
+            if (groups.size > 2) {
+                item(key = "group_filters") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(groups) { grp ->
+                            val isSelected = selectedGroup == grp
+                            val chipLabel = if (grp == ALL_GROUPS_KEY) stringResource(R.string.filter_all) else grp
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onSelectGroup(grp) },
+                                label = { Text(chipLabel, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NocColors.NeonPurple,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = NocColors.SurfaceDark,
+                                    labelColor = NocColors.TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSelected,
+                                    borderColor = NocColors.BorderSubtle,
+                                    selectedBorderColor = NocColors.NeonPurpleLight
+                                )
+                            )
+                        }
                     }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectStatusFilter(filter) },
-                        label = { Text(label, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accent.copy(alpha = 0.25f),
-                            selectedLabelColor = NocColors.TextPrimary,
-                            containerColor = NocColors.SurfaceDark,
-                            labelColor = NocColors.TextSecondary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = NocColors.BorderSubtle,
-                            selectedBorderColor = accent
-                        )
-                    )
                 }
             }
-        }
 
-        if (groups.size > 2) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(groups) { grp ->
-                    val isSelected = selectedGroup == grp
-                    val chipLabel = if (grp == ALL_GROUPS_KEY) stringResource(R.string.filter_all) else grp
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectGroup(grp) },
-                        label = { Text(chipLabel, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = NocColors.NeonPurple,
-                            selectedLabelColor = Color.White,
-                            containerColor = NocColors.SurfaceDark,
-                            labelColor = NocColors.TextSecondary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = NocColors.BorderSubtle,
-                            selectedBorderColor = NocColors.NeonPurpleLight
-                        )
+            if (endpoints.isEmpty()) {
+                item(key = "empty_servers") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    EmptyStateCard(
+                        title = stringResource(R.string.empty_servers_title),
+                        subtitle = stringResource(R.string.empty_servers_subtitle)
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        if (endpoints.isEmpty()) {
-            EmptyStateCard(
-                title = stringResource(R.string.empty_servers_title),
-                subtitle = stringResource(R.string.empty_servers_subtitle)
-            )
-        } else if (filtered.isEmpty()) {
-            EmptyStateCard(
-                title = stringResource(R.string.empty_filter_title),
-                subtitle = stringResource(R.string.empty_filter_subtitle)
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 84.dp)
-            ) {
+            } else if (filtered.isEmpty()) {
+                item(key = "empty_filter") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    EmptyStateCard(
+                        title = stringResource(R.string.empty_filter_title),
+                        subtitle = stringResource(R.string.empty_filter_subtitle)
+                    )
+                }
+            } else {
                 items(filtered, key = { it.id }) { ep ->
                     EndpointCard(
                         endpoint = ep,
