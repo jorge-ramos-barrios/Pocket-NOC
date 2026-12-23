@@ -29,7 +29,10 @@ data class Endpoint(
     val history: List<CheckRecord> = emptyList(),
     val notes: String = "",
     val isPaused: Boolean = false,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val expectedKeyword: String = "",
+    val sslDaysRemaining: Long? = null,
+    val keywordMatched: Boolean? = null
 )
 
 data class AlertEvent(
@@ -47,10 +50,29 @@ data class AppSettings(
     val backgroundAlertsEnabled: Boolean = false,
     val backgroundIntervalMinutes: Int = 15,
     val continuousMonitoringEnabled: Boolean = false,
-    val continuousIntervalSeconds: Int = 5
+    val continuousIntervalSeconds: Int = 5,
+    val quietHoursEnabled: Boolean = false,
+    val quietStartHour: Int = 22,
+    val quietEndHour: Int = 7,
+    val quietAllowPinned: Boolean = true
 )
 
 data class LocalNetworkInfo(
     val connectionType: String,
     val localIp: String
 )
+
+fun isWithinQuietHours(
+    settings: AppSettings,
+    currentHour: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+): Boolean {
+    if (!settings.quietHoursEnabled) return false
+    val start = settings.quietStartHour.coerceIn(0, 23)
+    val end = settings.quietEndHour.coerceIn(0, 23)
+    if (start == end) return true
+    return if (start < end) {
+        currentHour in start until end
+    } else {
+        currentHour >= start || currentHour < end
+    }
+}

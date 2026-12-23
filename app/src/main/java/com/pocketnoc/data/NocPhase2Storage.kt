@@ -62,6 +62,7 @@ fun NocStorage.exportFullBackupJson(
                     put("notes", ep.notes)
                     put("isPaused", ep.isPaused)
                     put("isPinned", ep.isPinned)
+                    put("expectedKeyword", ep.expectedKeyword)
                 }
             )
         }
@@ -128,7 +129,8 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
                         }.getOrDefault(CheckType.TCP),
                         notes = eObj.optString("notes", "").trim(),
                         isPaused = eObj.optBoolean("isPaused", false),
-                        isPinned = eObj.optBoolean("isPinned", false)
+                        isPinned = eObj.optBoolean("isPinned", false),
+                        expectedKeyword = eObj.optString("expectedKeyword", "").trim()
                     )
                 )
             }

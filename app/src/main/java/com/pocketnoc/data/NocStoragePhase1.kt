@@ -77,6 +77,9 @@ fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, ac
                     put("notes", ep.notes)
                     put("isPaused", ep.isPaused)
                     put("isPinned", ep.isPinned)
+                    put("expectedKeyword", ep.expectedKeyword)
+                    put("sslDaysRemaining", ep.sslDaysRemaining ?: JSONObject.NULL)
+                    put("keywordMatched", ep.keywordMatched ?: JSONObject.NULL)
                 }
             )
         }
@@ -211,7 +214,10 @@ private fun parseProfiles(raw: String): List<NetworkProfile> {
                                 history = histList,
                                 notes = e.optString("notes", ""),
                                 isPaused = e.optBoolean("isPaused", false),
-                                isPinned = e.optBoolean("isPinned", false)
+                                isPinned = e.optBoolean("isPinned", false),
+                                expectedKeyword = e.optString("expectedKeyword", ""),
+                                sslDaysRemaining = if (e.has("sslDaysRemaining") && !e.isNull("sslDaysRemaining")) e.optLong("sslDaysRemaining") else null,
+                                keywordMatched = if (e.has("keywordMatched") && !e.isNull("keywordMatched")) e.optBoolean("keywordMatched") else null
                             )
                         )
                     }

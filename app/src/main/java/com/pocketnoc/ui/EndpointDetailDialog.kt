@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -385,6 +387,110 @@ fun EndpointDetailDialog(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            if (endpoint.sslDaysRemaining != null || endpoint.expectedKeyword.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val sslDays = endpoint.sslDaysRemaining
+                    if (sslDays != null) {
+                        val sslColor = when {
+                            sslDays <= 14L -> NocColors.NeonRed
+                            sslDays <= 30L -> NocColors.NeonAmber
+                            else -> NocColors.NeonMint
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = sslColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, sslColor.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    tint = sslColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.detail_ssl_label),
+                                        color = NocColors.TextMuted,
+                                        fontSize = 9.sp
+                                    )
+                                    Text(
+                                        text = if (sslDays < 0L) {
+                                            stringResource(R.string.ssl_expired)
+                                        } else {
+                                            stringResource(R.string.ssl_days_remaining, sslDays)
+                                        },
+                                        color = sslColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (endpoint.expectedKeyword.isNotBlank()) {
+                        val kwColor = when (endpoint.keywordMatched) {
+                            true -> NocColors.NeonMint
+                            false -> NocColors.NeonRed
+                            null -> NocColors.TextSecondary
+                        }
+                        val kwState = when (endpoint.keywordMatched) {
+                            true -> stringResource(R.string.detail_keyword_ok)
+                            false -> stringResource(R.string.detail_keyword_miss)
+                            null -> "--"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = kwColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, kwColor.copy(alpha = 0.5f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FindInPage,
+                                    contentDescription = null,
+                                    tint = kwColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.detail_keyword_label),
+                                        color = NocColors.TextMuted,
+                                        fontSize = 9.sp
+                                    )
+                                    Text(
+                                        text = "$kwState • ${endpoint.expectedKeyword}",
+                                        color = kwColor,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             val rangeOptions = listOf(10, 20, 30, 50, 0)
             Row(

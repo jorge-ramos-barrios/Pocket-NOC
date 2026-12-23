@@ -250,4 +250,23 @@
     <string name="settings_bg_interval_title">Background check interval</string>
     <string name="settings_bg_interval_subtitle">Minimum allowed by Android WorkManager is 15 min</string>
     <string name="badge_live">LIVE</string>
+    <string name="add_keyword_label">Expected keyword (optional, HTTP/HTTPS)</string>
+    <string name="add_keyword_hint">e.g. status:ok or Login</string>
+    <string name="badge_keyword_miss">KEYWORD</string>
+    <string name="badge_ssl_days">SSL %1$dd</string>
+    <string name="badge_ssl_expired">SSL EXP</string>
+    <string name="alert_down_keyword">Keyword not found: %1$s</string>
+    <string name="detail_keyword_label">Keyword check</string>
+    <string name="detail_keyword_ok">Matched</string>
+    <string name="detail_keyword_miss">Not found</string>
+    <string name="detail_ssl_label">SSL certificate</string>
+    <string name="settings_quiet_title">Quiet hours</string>
+    <string name="settings_quiet_subtitle">Silence background notifications during off-duty hours</string>
+    <string name="settings_quiet_start">Start</string>
+    <string name="settings_quiet_end">End</string>
+    <string name="settings_quiet_allow_pinned">Allow pinned nodes</string>
+    <string name="settings_quiet_allow_pinned_sub">Pinned critical nodes still trigger notifications</string>
+    <string name="notif_bg_channel_name">Pocket NOC Alerts</string>
+    <string name="notif_bg_down_title">Node Down: %1$s</string>
+    <string name="notif_bg_recovered_title">Node Recovered: %1$s</string>
 </resources>

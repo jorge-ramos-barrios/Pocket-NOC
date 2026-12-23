@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Upload
@@ -831,6 +832,120 @@ fun SettingsTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsOff,
+                            contentDescription = null,
+                            tint = NocColors.NeonPurpleLight,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_quiet_title),
+                                color = NocColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_quiet_subtitle),
+                                color = NocColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settings.quietHoursEnabled,
+                        onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateSettings(settings.copy(quietHoursEnabled = enabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NocColors.NeonPurple
+                        )
+                    )
+                }
+
+                if (settings.quietHoursEnabled) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HourStepperBox(
+                            label = stringResource(R.string.settings_quiet_start),
+                            hour = settings.quietStartHour,
+                            onChange = { next ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(quietStartHour = next))
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        HourStepperBox(
+                            label = stringResource(R.string.settings_quiet_end),
+                            hour = settings.quietEndHour,
+                            onChange = { next ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(quietEndHour = next))
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_quiet_allow_pinned),
+                                color = NocColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_quiet_allow_pinned_sub),
+                                color = NocColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            checked = settings.quietAllowPinned,
+                            onCheckedChange = { allow ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(quietAllowPinned = allow))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = NocColors.NeonPurple
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = NocColors.SurfaceDark,
+            border = cardBorder,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.Speed,
@@ -1228,6 +1343,63 @@ fun EmptyStateCard(title: String, subtitle: String) {
                     color = NocColors.TextSecondary,
                     fontSize = 13.sp
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HourStepperBox(
+    label: String,
+    hour: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NocColors.SurfaceElevated,
+        border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.6f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                color = NocColors.TextMuted,
+                fontSize = 10.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onChange((hour + 23) % 24) },
+                    contentPadding = PaddingValues(0.dp),
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Text("-", color = NocColors.TextPrimary, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = String.format(Locale.US, "%02d:00", hour),
+                    color = NocColors.NeonPurpleLight,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = { onChange((hour + 1) % 24) },
+                    contentPadding = PaddingValues(0.dp),
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Text("+", color = NocColors.TextPrimary, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

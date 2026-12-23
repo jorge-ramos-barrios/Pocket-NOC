@@ -31,7 +31,7 @@ import com.pocketnoc.model.Endpoint
 fun AddEndpointDialog(
     initialEndpoint: Endpoint? = null,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType, notes: String) -> Unit
+    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType, notes: String, expectedKeyword: String) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -43,6 +43,7 @@ fun AddEndpointDialog(
     var group by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.group ?: "General") }
     var checkType by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.checkType ?: CheckType.TCP) }
     var notes by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.notes ?: "") }
+    var expectedKeyword by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.expectedKeyword ?: "") }
 
     val isValid = name.isNotBlank() &&
         host.isNotBlank() &&
@@ -229,6 +230,28 @@ fun AddEndpointDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (checkType == CheckType.HTTP || checkType == CheckType.HTTPS) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = expectedKeyword,
+                    onValueChange = { expectedKeyword = it },
+                    label = { Text(stringResource(R.string.add_keyword_label)) },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.add_keyword_hint),
+                            color = NocColors.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             Spacer(modifier = Modifier.height(20.dp))
 
             Row(
@@ -248,7 +271,8 @@ fun AddEndpointDialog(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val port = portText.toIntOrNull() ?: 443
                         val cleanGroup = group.trim().ifEmpty { "General" }
-                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim())
+                        val cleanKeyword = if (checkType == CheckType.TCP) "" else expectedKeyword.trim()
+                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim(), cleanKeyword)
                     },
                     enabled = isValid,
                     colors = ButtonDefaults.buttonColors(

@@ -250,4 +250,23 @@
     <string name="settings_bg_interval_title">Intervalo en segundo plano</string>
     <string name="settings_bg_interval_subtitle">El mínimo permitido por Android WorkManager es 15 min</string>
     <string name="badge_live">LIVE</string>
+    <string name="add_keyword_label">Palabra clave esperada (opcional, HTTP/HTTPS)</string>
+    <string name="add_keyword_hint">ej. status:ok o Login</string>
+    <string name="badge_keyword_miss">PALABRA</string>
+    <string name="badge_ssl_days">SSL %1$dd</string>
+    <string name="badge_ssl_expired">SSL VENC</string>
+    <string name="alert_down_keyword">Palabra clave no encontrada: %1$s</string>
+    <string name="detail_keyword_label">Validación de texto</string>
+    <string name="detail_keyword_ok">Coincide</string>
+    <string name="detail_keyword_miss">No encontrada</string>
+    <string name="detail_ssl_label">Certificado SSL</string>
+    <string name="settings_quiet_title">Horario de silencio</string>
+    <string name="settings_quiet_subtitle">Silencia notificaciones en segundo plano fuera de turno</string>
+    <string name="settings_quiet_start">Inicio</string>
+    <string name="settings_quiet_end">Fin</string>
+    <string name="settings_quiet_allow_pinned">Permitir nodos fijados</string>
+    <string name="settings_quiet_allow_pinned_sub">Los nodos críticos fijados seguirán notificando</string>
+    <string name="notif_bg_channel_name">Alertas Pocket NOC</string>
+    <string name="notif_bg_down_title">Nodo caído: %1$s</string>
+    <string name="notif_bg_recovered_title">Nodo recuperado: %1$s</string>
 </resources>

@@ -43,6 +43,9 @@ class NocStorage(context: Context) {
                 put("notes", ep.notes)
                 put("isPaused", ep.isPaused)
                 put("isPinned", ep.isPinned)
+                put("expectedKeyword", ep.expectedKeyword)
+                if (ep.sslDaysRemaining != null) put("sslDaysRemaining", ep.sslDaysRemaining)
+                if (ep.keywordMatched != null) put("keywordMatched", ep.keywordMatched)
             }
             jsonArray.put(obj)
         }
@@ -92,7 +95,10 @@ class NocStorage(context: Context) {
                         history = historyList,
                         notes = obj.optString("notes", ""),
                         isPaused = obj.optBoolean("isPaused", false),
-                        isPinned = obj.optBoolean("isPinned", false)
+                        isPinned = obj.optBoolean("isPinned", false),
+                        expectedKeyword = obj.optString("expectedKeyword", ""),
+                        sslDaysRemaining = if (obj.has("sslDaysRemaining") && !obj.isNull("sslDaysRemaining")) obj.getLong("sslDaysRemaining") else null,
+                        keywordMatched = if (obj.has("keywordMatched") && !obj.isNull("keywordMatched")) obj.getBoolean("keywordMatched") else null
                     )
                 )
             }
@@ -146,6 +152,10 @@ class NocStorage(context: Context) {
             put("backgroundIntervalMinutes", settings.backgroundIntervalMinutes)
             put("continuousMonitoringEnabled", settings.continuousMonitoringEnabled)
             put("continuousIntervalSeconds", settings.continuousIntervalSeconds)
+            put("quietHoursEnabled", settings.quietHoursEnabled)
+            put("quietStartHour", settings.quietStartHour)
+            put("quietEndHour", settings.quietEndHour)
+            put("quietAllowPinned", settings.quietAllowPinned)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -160,7 +170,11 @@ class NocStorage(context: Context) {
                 backgroundAlertsEnabled = obj.optBoolean("backgroundAlertsEnabled", false),
                 backgroundIntervalMinutes = obj.optInt("backgroundIntervalMinutes", 15),
                 continuousMonitoringEnabled = obj.optBoolean("continuousMonitoringEnabled", false),
-                continuousIntervalSeconds = obj.optInt("continuousIntervalSeconds", 5).coerceIn(2, 60)
+                continuousIntervalSeconds = obj.optInt("continuousIntervalSeconds", 5).coerceIn(2, 60),
+                quietHoursEnabled = obj.optBoolean("quietHoursEnabled", false),
+                quietStartHour = obj.optInt("quietStartHour", 22).coerceIn(0, 23),
+                quietEndHour = obj.optInt("quietEndHour", 7).coerceIn(0, 23),
+                quietAllowPinned = obj.optBoolean("quietAllowPinned", true)
             )
         }.getOrDefault(AppSettings())
     }
@@ -177,6 +191,7 @@ class NocStorage(context: Context) {
                 put("notes", ep.notes)
                 put("isPaused", ep.isPaused)
                 put("isPinned", ep.isPinned)
+                put("expectedKeyword", ep.expectedKeyword)
             }
             jsonArray.put(obj)
         }
@@ -201,7 +216,8 @@ class NocStorage(context: Context) {
                         }.getOrDefault(CheckType.TCP),
                         notes = obj.optString("notes", "").trim(),
                         isPaused = obj.optBoolean("isPaused", false),
-                        isPinned = obj.optBoolean("isPinned", false)
+                        isPinned = obj.optBoolean("isPinned", false),
+                        expectedKeyword = obj.optString("expectedKeyword", "").trim()
                     )
                 )
             }

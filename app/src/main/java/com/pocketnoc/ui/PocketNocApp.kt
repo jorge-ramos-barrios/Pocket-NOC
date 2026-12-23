@@ -76,6 +76,7 @@ import com.pocketnoc.data.saveLatencyThresholds
 import com.pocketnoc.data.saveProfiles
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.CheckRecord
+import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.HealthSeverity
 import com.pocketnoc.model.LatencySample
@@ -213,9 +214,14 @@ fun PocketNocApp(storage: NocStorage) {
     fun recordTransitionAlert(previous: Endpoint, updated: Endpoint, currentAlerts: MutableList<AlertEvent>) {
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
         if (previous.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
-            val msg = updated.httpCode?.let {
-                context.getString(R.string.alert_down_http, it)
-            } ?: context.getString(R.string.alert_down_timeout)
+            val msg = when {
+                updated.keywordMatched == false && updated.expectedKeyword.isNotBlank() ->
+                    context.getString(R.string.alert_down_keyword, updated.expectedKeyword)
+                updated.httpCode != null ->
+                    context.getString(R.string.alert_down_http, updated.httpCode)
+                else ->
+                    context.getString(R.string.alert_down_timeout)
+            }
             currentAlerts.add(
                 0,
                 AlertEvent(
@@ -312,7 +318,8 @@ fun PocketNocApp(storage: NocStorage) {
                         checkType = current.checkType,
                         notes = current.notes,
                         isPaused = current.isPaused,
-                        isPinned = current.isPinned
+                        isPinned = current.isPinned,
+                        expectedKeyword = current.expectedKeyword
                     )
                 } else {
                     current
@@ -642,7 +649,7 @@ fun PocketNocApp(storage: NocStorage) {
         if (showAddDialog) {
             AddEndpointDialog(
                 onDismiss = { showAddDialog = false },
-                onConfirm = { name, host, port, group, checkType, notes ->
+                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword ->
                     val newEndpoint = Endpoint(
                         id = UUID.randomUUID().toString(),
                         name = name,
@@ -650,7 +657,8 @@ fun PocketNocApp(storage: NocStorage) {
                         port = port,
                         group = group,
                         checkType = checkType,
-                        notes = notes
+                        notes = notes,
+                        expectedKeyword = expectedKeyword
                     )
                     persistEndpoints(endpoints + newEndpoint)
                     showAddDialog = false
@@ -663,7 +671,7 @@ fun PocketNocApp(storage: NocStorage) {
             AddEndpointDialog(
                 initialEndpoint = activeEdit,
                 onDismiss = { editingEndpointId = null },
-                onConfirm = { name, host, port, group, checkType, notes ->
+                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword ->
                     val updatedList = endpoints.map { ep ->
                         if (ep.id == activeEdit.id) {
                             ep.copy(
@@ -672,7 +680,8 @@ fun PocketNocApp(storage: NocStorage) {
                                 port = port,
                                 group = group,
                                 checkType = checkType,
-                                notes = notes
+                                notes = notes,
+                                expectedKeyword = expectedKeyword
                             )
                         } else {
                             ep
@@ -1615,7 +1624,12 @@ private fun EndpointCard(
             if (uptimeLabel != null) ms + " | " + uptimeLabel else ms
         }
         endpoint.status == ServiceStatus.DOWN -> {
-            val base = endpoint.httpCode?.let { "HTTP $it" } ?: "DOWN"
+            val base = when {
+                endpoint.keywordMatched == false && endpoint.expectedKeyword.isNotBlank() ->
+                    stringResource(R.string.badge_keyword_miss)
+                endpoint.httpCode != null -> "HTTP ${endpoint.httpCode}"
+                else -> "DOWN"
+            }
             if (uptimeLabel != null) base + " | " + uptimeLabel else base
         }
         endpoint.status == ServiceStatus.CHECKING -> "..."
@@ -1750,6 +1764,30 @@ private fun EndpointCard(
                                     fontSize = 8.sp,
                                     maxLines = 1
                                 )
+                            }
+                            val sslDays = endpoint.sslDaysRemaining
+                            if (endpoint.checkType == CheckType.HTTPS && sslDays != null && sslDays <= 30L) {
+                                val sslAccent = if (sslDays <= 14L) NocColors.NeonRed else NocColors.NeonAmber
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(sslAccent.copy(alpha = 0.22f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = if (sslDays < 0L) {
+                                            stringResource(R.string.badge_ssl_expired)
+                                        } else {
+                                            stringResource(R.string.badge_ssl_days, sslDays)
+                                        },
+                                        color = sslAccent,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
