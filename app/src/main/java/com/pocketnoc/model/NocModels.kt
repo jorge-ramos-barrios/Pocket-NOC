@@ -58,7 +58,8 @@ data class AppSettings(
     val webhookEnabled: Boolean = false,
     val webhookProvider: WebhookProvider = WebhookProvider.DISCORD,
     val webhookUrl: String = "",
-    val webhookChatId: String = ""
+    val webhookChatId: String = "",
+    val biometricLockEnabled: Boolean = false
 )
 
 data class LocalNetworkInfo(

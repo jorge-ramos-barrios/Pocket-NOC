@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Link
@@ -464,6 +465,7 @@ fun SettingsTab(
     var selectedLanguage by remember { mutableStateOf(getSavedAppLanguage(context)) }
     var isTestingWebhook by remember { mutableStateOf(false) }
     var webhookFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var biometricError by remember { mutableStateOf<String?>(null) }
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -1167,6 +1169,85 @@ fun SettingsTab(
                             fontSize = 12.sp
                         )
                     }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = NocColors.SurfaceDark,
+            border = cardBorder,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Fingerprint,
+                            contentDescription = null,
+                            tint = NocColors.NeonMint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_biometric_title),
+                                color = NocColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_biometric_subtitle),
+                                color = NocColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settings.biometricLockEnabled,
+                        onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            biometricError = null
+                            if (!enabled) {
+                                onUpdateSettings(settings.copy(biometricLockEnabled = false))
+                            } else if (!BiometricAuthHelper.canAuthenticate(context)) {
+                                biometricError = context.getString(R.string.settings_biometric_unavailable)
+                            } else {
+                                BiometricAuthHelper.authenticate(
+                                    context = context,
+                                    title = context.getString(R.string.settings_biometric_confirm_title),
+                                    subtitle = context.getString(R.string.settings_biometric_confirm_subtitle),
+                                    onSuccess = {
+                                        biometricError = null
+                                        onUpdateSettings(settings.copy(biometricLockEnabled = true))
+                                    },
+                                    onError = { err ->
+                                        if (err.isNotBlank()) biometricError = err
+                                    }
+                                )
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NocColors.NeonMint
+                        )
+                    )
+                }
+
+                if (biometricError != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = biometricError!!,
+                        color = NocColors.NeonRed,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }

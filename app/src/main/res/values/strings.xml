@@ -331,4 +331,14 @@
     <string name="cidr_scope_link_local">Link-Local</string>
     <string name="cidr_scope_cgnat">CGNAT (RFC 6598)</string>
     <string name="cidr_scope_public">Public</string>
+    <string name="settings_biometric_title">Fingerprint &amp; device lock</string>
+    <string name="settings_biometric_subtitle">Require fingerprint, face, or PIN to open Pocket NOC</string>
+    <string name="settings_biometric_unavailable">No fingerprint or screen lock is configured on this device</string>
+    <string name="settings_biometric_confirm_title">Enable app lock</string>
+    <string name="settings_biometric_confirm_subtitle">Verify your identity to protect Pocket NOC</string>
+    <string name="biometric_prompt_title">Unlock Pocket NOC</string>
+    <string name="biometric_prompt_subtitle">Use your fingerprint or device credential to continue</string>
+    <string name="biometric_lock_title">Pocket NOC Locked</string>
+    <string name="biometric_lock_subtitle">Authenticate to access your nodes, alerts, and network tools</string>
+    <string name="biometric_unlock_action">Unlock</string>
 </resources>

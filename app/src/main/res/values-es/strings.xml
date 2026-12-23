@@ -331,4 +331,14 @@
     <string name="cidr_scope_link_local">Enlace local</string>
     <string name="cidr_scope_cgnat">CGNAT (RFC 6598)</string>
     <string name="cidr_scope_public">Pública</string>
+    <string name="settings_biometric_title">Bloqueo con huella o PIN</string>
+    <string name="settings_biometric_subtitle">Pide huella digital, rostro o PIN al abrir Pocket NOC</string>
+    <string name="settings_biometric_unavailable">Este dispositivo no tiene huella ni bloqueo de pantalla configurado</string>
+    <string name="settings_biometric_confirm_title">Activar bloqueo de la app</string>
+    <string name="settings_biometric_confirm_subtitle">Verifica tu identidad para proteger Pocket NOC</string>
+    <string name="biometric_prompt_title">Desbloquear Pocket NOC</string>
+    <string name="biometric_prompt_subtitle">Usa tu huella digital o PIN del dispositivo para continuar</string>
+    <string name="biometric_lock_title">Pocket NOC bloqueado</string>
+    <string name="biometric_lock_subtitle">Autentícate para acceder a tus nodos, alertas y herramientas</string>
+    <string name="biometric_unlock_action">Desbloquear</string>
 </resources>

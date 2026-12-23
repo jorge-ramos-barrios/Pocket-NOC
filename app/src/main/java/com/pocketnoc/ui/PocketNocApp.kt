@@ -169,6 +169,7 @@ fun PocketNocApp(storage: NocStorage) {
     var isScanning by remember { mutableStateOf(false) }
     var isContinuousTicking by remember { mutableStateOf(false) }
     var isAppInForeground by remember { mutableStateOf(true) }
+    var isAppLocked by remember { mutableStateOf(settings.biometricLockEnabled) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<NetworkProfile?>(null) }
@@ -400,8 +401,13 @@ fun PocketNocApp(storage: NocStorage) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     isAppInForeground = true
-                } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                } else if (event == Lifecycle.Event.ON_PAUSE) {
                     isAppInForeground = false
+                } else if (event == Lifecycle.Event.ON_STOP) {
+                    isAppInForeground = false
+                    if (settings.biometricLockEnabled) {
+                        isAppLocked = true
+                    }
                 }
                 if (event == Lifecycle.Event.ON_RESUME && !isScanning && !isContinuousTicking) {
                     scope.launch {
@@ -443,13 +449,30 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
+    LaunchedEffect(isAppLocked, isAppInForeground) {
+        if (isAppLocked && isAppInForeground) {
+            if (!BiometricAuthHelper.canAuthenticate(context)) {
+                isAppLocked = false
+            } else {
+                delay(250L)
+                BiometricAuthHelper.authenticate(
+                    context = context,
+                    title = context.getString(R.string.biometric_prompt_title),
+                    subtitle = context.getString(R.string.biometric_prompt_subtitle),
+                    onSuccess = { isAppLocked = false }
+                )
+            }
+        }
+    }
+
     LaunchedEffect(
         settings.continuousMonitoringEnabled,
         settings.continuousIntervalSeconds,
         isAppInForeground,
+        isAppLocked,
         activeProfileId
     ) {
-        if (settings.continuousMonitoringEnabled && isAppInForeground) {
+        if (settings.continuousMonitoringEnabled && isAppInForeground && !isAppLocked) {
             val cadenceMs = settings.continuousIntervalSeconds.coerceIn(2, 60) * 1000L
             while (true) {
                 if (endpoints.any { !it.isPaused } && !isScanning && !isContinuousTicking) {
@@ -477,6 +500,7 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = NocColors.BgDark,
         bottomBar = {
@@ -874,6 +898,20 @@ fun PocketNocApp(storage: NocStorage) {
                 }
             )
         }
+    }
+
+    if (isAppLocked) {
+        BiometricLockOverlay(
+            onUnlockClick = {
+                BiometricAuthHelper.authenticate(
+                    context = context,
+                    title = context.getString(R.string.biometric_prompt_title),
+                    subtitle = context.getString(R.string.biometric_prompt_subtitle),
+                    onSuccess = { isAppLocked = false }
+                )
+            }
+        )
+    }
     }
 }
 

@@ -161,6 +161,7 @@ class NocStorage(context: Context) {
             put("webhookProvider", settings.webhookProvider.name)
             put("webhookUrl", settings.webhookUrl)
             put("webhookChatId", settings.webhookChatId)
+            put("biometricLockEnabled", settings.biometricLockEnabled)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -185,7 +186,8 @@ class NocStorage(context: Context) {
                     WebhookProvider.valueOf(obj.optString("webhookProvider", "DISCORD"))
                 }.getOrDefault(WebhookProvider.DISCORD),
                 webhookUrl = obj.optString("webhookUrl", ""),
-                webhookChatId = obj.optString("webhookChatId", "")
+                webhookChatId = obj.optString("webhookChatId", ""),
+                biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false)
             )
         }.getOrDefault(AppSettings())
     }
