@@ -146,4 +146,17 @@
     <string name="chart_tap_hint">Toca o desliza la gráfica para inspeccionar muestras</string>
     <string name="chart_sample_label">Muestra @ %1$s</string>
     <string name="chart_latest_label">Última</string>
+    <string name="edit_server_title">Editar Servidor</string>
+    <string name="add_notes_label">Notas (opcional: ubicación, modelo, detalles)</string>
+    <string name="action_edit">Editar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_resume">Reanudar</string>
+    <string name="action_pin">Fijar</string>
+    <string name="action_unpin">Desfijar</string>
+    <string name="status_paused">PAUSADO</string>
+    <string name="badge_pinned">FIJADO</string>
+    <string name="filter_status_paused">Pausados</string>
+    <string name="detail_notes_title">Notas</string>
+    <string name="detail_paused_banner">Modo mantenimiento activo: chequeos automáticos y alertas pausados.</string>
+    <string name="detail_summary_notes">Notas: %1$s</string>
 </resources>

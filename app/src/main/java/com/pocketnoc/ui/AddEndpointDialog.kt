@@ -24,21 +24,25 @@ import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.DefaultNocTemplates
+import com.pocketnoc.model.Endpoint
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEndpointDialog(
+    initialEndpoint: Endpoint? = null,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType) -> Unit
+    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType, notes: String) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isEditing = initialEndpoint != null
 
-    var name by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var portText by remember { mutableStateOf("443") }
-    var group by remember { mutableStateOf("General") }
-    var checkType by remember { mutableStateOf(CheckType.TCP) }
+    var name by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.name ?: "") }
+    var host by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.host ?: "") }
+    var portText by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.port?.toString() ?: "443") }
+    var group by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.group ?: "General") }
+    var checkType by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.checkType ?: CheckType.TCP) }
+    var notes by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.notes ?: "") }
 
     val isValid = name.isNotBlank() &&
         host.isNotBlank() &&
@@ -75,43 +79,45 @@ fun AddEndpointDialog(
                 .padding(bottom = 24.dp)
         ) {
             Text(
-                text = stringResource(R.string.add_server_title),
+                text = stringResource(if (isEditing) R.string.edit_server_title else R.string.add_server_title),
                 color = NocColors.TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (!isEditing) {
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = stringResource(R.string.templates_title),
-                color = NocColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.templates_title),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DefaultNocTemplates.items, key = { it.id }) { tpl ->
-                    AssistChip(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            name = tpl.defaultName
-                            host = tpl.defaultHost
-                            portText = tpl.defaultPort.toString()
-                            group = tpl.defaultGroup
-                            checkType = tpl.defaultCheckType
-                        },
-                        label = { Text(tpl.label, fontSize = 11.sp) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = NocColors.SurfaceElevated,
-                            labelColor = NocColors.NeonBlue
-                        ),
-                        border = AssistChipDefaults.assistChipBorder(
-                            enabled = true,
-                            borderColor = NocColors.BorderSubtle.copy(alpha = 0.7f)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(DefaultNocTemplates.items, key = { it.id }) { tpl ->
+                        AssistChip(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                name = tpl.defaultName
+                                host = tpl.defaultHost
+                                portText = tpl.defaultPort.toString()
+                                group = tpl.defaultGroup
+                                checkType = tpl.defaultCheckType
+                            },
+                            label = { Text(tpl.label, fontSize = 11.sp) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.NeonBlue
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = NocColors.BorderSubtle.copy(alpha = 0.7f)
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -210,6 +216,19 @@ fun AddEndpointDialog(
                 )
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text(stringResource(R.string.add_notes_label)) },
+                minLines = 2,
+                maxLines = 3,
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Spacer(modifier = Modifier.height(20.dp))
 
             Row(
@@ -229,7 +248,7 @@ fun AddEndpointDialog(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val port = portText.toIntOrNull() ?: 443
                         val cleanGroup = group.trim().ifEmpty { "General" }
-                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType)
+                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim())
                     },
                     enabled = isValid,
                     colors = ButtonDefaults.buttonColors(

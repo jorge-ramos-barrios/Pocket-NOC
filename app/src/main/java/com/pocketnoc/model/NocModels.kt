@@ -26,7 +26,10 @@ data class Endpoint(
     val latencyMs: Long? = null,
     val httpCode: Int? = null,
     val lastChecked: String = "--:--:--",
-    val history: List<CheckRecord> = emptyList()
+    val history: List<CheckRecord> = emptyList(),
+    val notes: String = "",
+    val isPaused: Boolean = false,
+    val isPinned: Boolean = false
 )
 
 data class AlertEvent(

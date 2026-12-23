@@ -74,6 +74,9 @@ fun NocStorage.saveProfiles(context: Context, profiles: List<NetworkProfile>, ac
                     put("httpCode", ep.httpCode ?: JSONObject.NULL)
                     put("lastChecked", ep.lastChecked)
                     put("history", histArr)
+                    put("notes", ep.notes)
+                    put("isPaused", ep.isPaused)
+                    put("isPinned", ep.isPinned)
                 }
             )
         }
@@ -205,7 +208,10 @@ private fun parseProfiles(raw: String): List<NetworkProfile> {
                                 latencyMs = if (e.isNull("latencyMs")) null else e.optLong("latencyMs"),
                                 httpCode = if (e.isNull("httpCode")) null else e.optInt("httpCode"),
                                 lastChecked = e.optString("lastChecked", "--"),
-                                history = histList
+                                history = histList,
+                                notes = e.optString("notes", ""),
+                                isPaused = e.optBoolean("isPaused", false),
+                                isPinned = e.optBoolean("isPinned", false)
                             )
                         )
                     }

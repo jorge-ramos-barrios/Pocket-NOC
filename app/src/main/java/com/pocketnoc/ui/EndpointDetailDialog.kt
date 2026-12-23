@@ -14,6 +14,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,6 +60,9 @@ fun EndpointDetailDialog(
     thresholds: LatencyThresholds = LatencyThresholds(),
     onDismiss: () -> Unit,
     onCheckSingle: () -> Unit,
+    onEdit: () -> Unit,
+    onTogglePause: () -> Unit,
+    onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
@@ -76,11 +84,12 @@ fun EndpointDetailDialog(
     val maxLat = validLatencies.maxOrNull()
 
     val severity = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
-    val statusColor = when (endpoint.status) {
-        ServiceStatus.CHECKING -> NocColors.NeonBlue
-        ServiceStatus.UNKNOWN -> NocColors.TextMuted
-        ServiceStatus.DOWN -> NocColors.NeonRed
-        ServiceStatus.UP -> when (severity) {
+    val statusColor = when {
+        endpoint.isPaused -> NocColors.TextMuted
+        endpoint.status == ServiceStatus.CHECKING -> NocColors.NeonBlue
+        endpoint.status == ServiceStatus.UNKNOWN -> NocColors.TextMuted
+        endpoint.status == ServiceStatus.DOWN -> NocColors.NeonRed
+        else -> when (severity) {
             HealthSeverity.OK -> NocColors.NeonGreen
             HealthSeverity.WARNING -> NocColors.NeonAmber
             HealthSeverity.CRITICAL -> NocColors.NeonRed
@@ -122,14 +131,25 @@ fun EndpointDetailDialog(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = endpoint.name,
+                                color = NocColors.TextPrimary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (endpoint.isPinned) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.PushPin,
+                                    contentDescription = stringResource(R.string.badge_pinned),
+                                    tint = NocColors.NeonPurpleLight,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
                         Text(
-                            text = endpoint.name,
-                            color = NocColors.TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${endpoint.checkType.name} •${endpoint.host}:${endpoint.port} •${endpoint.group}",
+                            text = "${endpoint.checkType.name} • ${endpoint.host}:${endpoint.port} • ${endpoint.group}",
                             color = NocColors.TextSecondary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp
@@ -143,6 +163,72 @@ fun EndpointDetailDialog(
                         contentDescription = null,
                         tint = NocColors.TextSecondary
                     )
+                }
+            }
+
+            if (endpoint.isPaused) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NocColors.AmberTintBg.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, NocColors.NeonAmber.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Pause,
+                            contentDescription = null,
+                            tint = NocColors.NeonAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.detail_paused_banner),
+                            color = NocColors.NeonAmber,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            if (endpoint.notes.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NocColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Notes,
+                            contentDescription = null,
+                            tint = NocColors.NeonBlue,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.detail_notes_title),
+                                color = NocColors.TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = endpoint.notes,
+                                color = NocColors.TextPrimary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
                 }
             }
 
@@ -197,7 +283,7 @@ fun EndpointDetailDialog(
                 border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(195.dp)
+                    .height(190.dp)
             ) {
                 if (history.isEmpty()) {
                     Box(
@@ -340,7 +426,95 @@ fun EndpointDetailDialog(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePin()
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (endpoint.isPinned) NocColors.NeonPurpleLight else NocColors.BorderSubtle
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = if (endpoint.isPinned) NocColors.NeonPurpleLight else NocColors.TextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(if (endpoint.isPinned) R.string.action_unpin else R.string.action_pin),
+                        color = if (endpoint.isPinned) NocColors.NeonPurpleLight else NocColors.TextPrimary,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTogglePause()
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (endpoint.isPaused) NocColors.NeonAmber else NocColors.BorderSubtle
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (endpoint.isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                        contentDescription = null,
+                        tint = if (endpoint.isPaused) NocColors.NeonAmber else NocColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(if (endpoint.isPaused) R.string.action_resume else R.string.action_pause),
+                        color = if (endpoint.isPaused) NocColors.NeonAmber else NocColors.TextPrimary,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEdit()
+                    },
+                    border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = NocColors.NeonBlue,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.action_edit),
+                        color = NocColors.NeonBlue,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -378,11 +552,15 @@ fun EndpointDetailDialog(
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val latencyText = endpoint.latencyMs?.let { "$it ms" } ?: "TIMEOUT"
                         val avgText = avgLat?.let { "$it ms" } ?: "N/A"
+                        val statusText = if (endpoint.isPaused) context.getString(R.string.status_paused) else endpoint.status.name
                         val summary = buildString {
                             appendLine(context.getString(R.string.detail_summary_node, endpoint.name, endpoint.group))
                             appendLine(context.getString(R.string.detail_summary_target, endpoint.checkType.name, endpoint.host, endpoint.port))
-                            appendLine(context.getString(R.string.detail_summary_status, endpoint.status.name, latencyText))
+                            appendLine(context.getString(R.string.detail_summary_status, statusText, latencyText))
                             appendLine(context.getString(R.string.detail_summary_stats, uptimePct, avgText, downCount))
+                            if (endpoint.notes.isNotBlank()) {
+                                appendLine(context.getString(R.string.detail_summary_notes, endpoint.notes))
+                            }
                             appendLine(context.getString(R.string.detail_summary_last, endpoint.lastChecked))
                         }.trim()
                         clipboard.setText(AnnotatedString(summary))

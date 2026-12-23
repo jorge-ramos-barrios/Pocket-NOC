@@ -59,6 +59,9 @@ fun NocStorage.exportFullBackupJson(
                     put("port", ep.port)
                     put("group", ep.group)
                     put("checkType", ep.checkType.name)
+                    put("notes", ep.notes)
+                    put("isPaused", ep.isPaused)
+                    put("isPinned", ep.isPinned)
                 }
             )
         }
@@ -72,7 +75,7 @@ fun NocStorage.exportFullBackupJson(
     }
 
     val root = JSONObject().apply {
-        put("schemaVersion", 2)
+        put("schemaVersion", 3)
         put("activeProfileId", activeProfileId)
         put(
             "thresholds",
@@ -122,7 +125,10 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
                         group = eObj.optString("group", "General").trim().ifEmpty { "General" },
                         checkType = runCatching {
                             CheckType.valueOf(eObj.optString("checkType", "TCP"))
-                        }.getOrDefault(CheckType.TCP)
+                        }.getOrDefault(CheckType.TCP),
+                        notes = eObj.optString("notes", "").trim(),
+                        isPaused = eObj.optBoolean("isPaused", false),
+                        isPinned = eObj.optBoolean("isPinned", false)
                     )
                 )
             }

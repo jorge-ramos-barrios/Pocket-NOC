@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
@@ -55,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
@@ -98,7 +100,8 @@ private const val ALL_GROUPS_KEY = "__ALL__"
 private enum class StatusFilter {
     ALL,
     DOWN,
-    WARNING
+    WARNING,
+    PAUSED
 }
 
 @Composable
@@ -150,6 +153,7 @@ fun PocketNocApp(storage: NocStorage) {
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<NetworkProfile?>(null) }
     var selectedEndpointId by remember { mutableStateOf<String?>(null) }
+    var editingEndpointId by remember { mutableStateOf<String?>(null) }
     var selectedGroup by remember { mutableStateOf(ALL_GROUPS_KEY) }
     var selectedStatusFilter by remember { mutableStateOf(StatusFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -210,30 +214,34 @@ fun PocketNocApp(storage: NocStorage) {
     }
 
     fun runAllChecks() {
-        if (endpoints.isEmpty() || isScanning) return
+        if (endpoints.none { !it.isPaused } || isScanning) return
         scope.launch {
             isScanning = true
             netInfo = safeNetInfo()
             thresholds = storage.loadLatencyThresholds(context)
             val snapshot = endpoints
-            endpoints = snapshot.map { it.copy(status = ServiceStatus.CHECKING) }
+            endpoints = snapshot.map { if (it.isPaused) it else it.copy(status = ServiceStatus.CHECKING) }
 
             val updatedAlerts = alerts.toMutableList()
             val results = snapshot.map { ep ->
-                val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
-                recordTransitionAlert(ep, checked, updatedAlerts)
-                storage.appendLatencySample(
-                    context = context,
-                    endpointId = checked.id,
-                    sample = LatencySample(
-                        timestampEpochMs = System.currentTimeMillis(),
-                        latencyMs = checked.latencyMs,
-                        status = checked.status,
-                        httpCode = checked.httpCode
-                    ),
-                    maxSamples = 200
-                )
-                checked
+                if (ep.isPaused) {
+                    ep
+                } else {
+                    val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
+                    recordTransitionAlert(ep, checked, updatedAlerts)
+                    storage.appendLatencySample(
+                        context = context,
+                        endpointId = checked.id,
+                        sample = LatencySample(
+                            timestampEpochMs = System.currentTimeMillis(),
+                            latencyMs = checked.latencyMs,
+                            status = checked.status,
+                            httpCode = checked.httpCode
+                        ),
+                        maxSamples = 200
+                    )
+                    checked
+                }
             }
 
             persistEndpoints(results)
@@ -251,7 +259,7 @@ fun PocketNocApp(storage: NocStorage) {
             endpoints = endpoints.map { if (it.id == id) it.copy(status = ServiceStatus.CHECKING) else it }
             val checked = NetworkMonitor.checkEndpoint(target, settings.timeoutMs)
             val updatedAlerts = alerts.toMutableList()
-            recordTransitionAlert(target, checked, updatedAlerts)
+            if (!target.isPaused) recordTransitionAlert(target, checked, updatedAlerts)
             storage.appendLatencySample(
                 context = context,
                 endpointId = checked.id,
@@ -501,17 +509,44 @@ fun PocketNocApp(storage: NocStorage) {
         if (showAddDialog) {
             AddEndpointDialog(
                 onDismiss = { showAddDialog = false },
-                onConfirm = { name, host, port, group, checkType ->
+                onConfirm = { name, host, port, group, checkType, notes ->
                     val newEndpoint = Endpoint(
                         id = UUID.randomUUID().toString(),
                         name = name,
                         host = host,
                         port = port,
                         group = group,
-                        checkType = checkType
+                        checkType = checkType,
+                        notes = notes
                     )
                     persistEndpoints(endpoints + newEndpoint)
                     showAddDialog = false
+                }
+            )
+        }
+
+        val activeEdit = endpoints.find { it.id == editingEndpointId }
+        if (activeEdit != null) {
+            AddEndpointDialog(
+                initialEndpoint = activeEdit,
+                onDismiss = { editingEndpointId = null },
+                onConfirm = { name, host, port, group, checkType, notes ->
+                    val updatedList = endpoints.map { ep ->
+                        if (ep.id == activeEdit.id) {
+                            ep.copy(
+                                name = name,
+                                host = host,
+                                port = port,
+                                group = group,
+                                checkType = checkType,
+                                notes = notes
+                            )
+                        } else {
+                            ep
+                        }
+                    }
+                    persistEndpoints(updatedList)
+                    editingEndpointId = null
                 }
             )
         }
@@ -634,6 +669,22 @@ fun PocketNocApp(storage: NocStorage) {
                 thresholds = thresholds,
                 onDismiss = { selectedEndpointId = null },
                 onCheckSingle = { runSingleCheck(activeDetail.id) },
+                onEdit = {
+                    selectedEndpointId = null
+                    editingEndpointId = activeDetail.id
+                },
+                onTogglePause = {
+                    val toggled = endpoints.map { ep ->
+                        if (ep.id == activeDetail.id) ep.copy(isPaused = !ep.isPaused) else ep
+                    }
+                    persistEndpoints(toggled)
+                },
+                onTogglePin = {
+                    val toggled = endpoints.map { ep ->
+                        if (ep.id == activeDetail.id) ep.copy(isPinned = !ep.isPinned) else ep
+                    }
+                    persistEndpoints(toggled)
+                },
                 onDelete = {
                     persistEndpoints(endpoints.filterNot { it.id == activeDetail.id })
                     selectedEndpointId = null
@@ -666,12 +717,14 @@ private fun MonitorTabContent(
     val haptics = LocalHapticFeedback.current
     val pullState = rememberPullToRefreshState()
 
+    val hasActiveNodes = endpoints.any { !it.isPaused }
+
     if (pullState.isRefreshing) {
         LaunchedEffect(Unit) {
-            if (endpoints.isNotEmpty() && !isScanning) {
+            if (hasActiveNodes && !isScanning) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onVerifyAll()
-            } else if (endpoints.isEmpty()) {
+            } else if (!hasActiveNodes) {
                 pullState.endRefresh()
             }
         }
@@ -683,15 +736,16 @@ private fun MonitorTabContent(
         }
     }
 
-    val activeCount = endpoints.count { it.status == ServiceStatus.UP }
-    val downCount = endpoints.count { it.status == ServiceStatus.DOWN }
+    val activeCount = endpoints.count { !it.isPaused && it.status == ServiceStatus.UP }
+    val downCount = endpoints.count { !it.isPaused && it.status == ServiceStatus.DOWN }
+    val pausedCount = endpoints.count { it.isPaused }
     val warnCount = endpoints.count { ep ->
-        ep.status == ServiceStatus.UP &&
+        !ep.isPaused && ep.status == ServiceStatus.UP &&
             evaluateSeverity(ep.status, ep.latencyMs, thresholds).let {
                 it == HealthSeverity.WARNING || it == HealthSeverity.CRITICAL
             }
     }
-    val latencies = endpoints.mapNotNull { it.latencyMs }
+    val latencies = endpoints.filterNot { it.isPaused }.mapNotNull { it.latencyMs }
     val avgLatency = if (latencies.isNotEmpty()) "${latencies.average().toLong()} ms" else "-- ms"
 
     val groups = remember(endpoints) {
@@ -699,22 +753,26 @@ private fun MonitorTabContent(
     }
     val query = searchQuery.trim().lowercase()
     val filtered = remember(endpoints, selectedGroup, selectedStatusFilter, query, thresholds) {
-        endpoints.filter { ep ->
-            val groupMatch = selectedGroup == ALL_GROUPS_KEY || selectedGroup !in groups || ep.group == selectedGroup
-            val statusMatch = when (selectedStatusFilter) {
-                StatusFilter.ALL -> true
-                StatusFilter.DOWN -> ep.status == ServiceStatus.DOWN
-                StatusFilter.WARNING -> ep.status == ServiceStatus.UP &&
-                    evaluateSeverity(ep.status, ep.latencyMs, thresholds).let {
-                        it == HealthSeverity.WARNING || it == HealthSeverity.CRITICAL
-                    }
+        endpoints
+            .filter { ep ->
+                val groupMatch = selectedGroup == ALL_GROUPS_KEY || selectedGroup !in groups || ep.group == selectedGroup
+                val statusMatch = when (selectedStatusFilter) {
+                    StatusFilter.ALL -> true
+                    StatusFilter.DOWN -> !ep.isPaused && ep.status == ServiceStatus.DOWN
+                    StatusFilter.WARNING -> !ep.isPaused && ep.status == ServiceStatus.UP &&
+                        evaluateSeverity(ep.status, ep.latencyMs, thresholds).let {
+                            it == HealthSeverity.WARNING || it == HealthSeverity.CRITICAL
+                        }
+                    StatusFilter.PAUSED -> ep.isPaused
+                }
+                val queryMatch = query.isEmpty() ||
+                    ep.name.lowercase().contains(query) ||
+                    ep.host.lowercase().contains(query) ||
+                    ep.group.lowercase().contains(query) ||
+                    ep.notes.lowercase().contains(query)
+                groupMatch && statusMatch && queryMatch
             }
-            val queryMatch = query.isEmpty() ||
-                ep.name.lowercase().contains(query) ||
-                ep.host.lowercase().contains(query) ||
-                ep.group.lowercase().contains(query)
-            groupMatch && statusMatch && queryMatch
-        }
+            .sortedByDescending { it.isPinned }
     }
 
     Column(
@@ -750,10 +808,10 @@ private fun MonitorTabContent(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                        if (endpoints.isNotEmpty() && !isScanning) NocColors.ButtonGradient
+                        if (hasActiveNodes && !isScanning) NocColors.ButtonGradient
                         else Brush.horizontalGradient(listOf(NocColors.SurfaceElevated, NocColors.SurfaceElevated))
                     )
-                    .clickable(enabled = endpoints.isNotEmpty() && !isScanning) {
+                    .clickable(enabled = hasActiveNodes && !isScanning) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onVerifyAll()
                     }
@@ -770,7 +828,7 @@ private fun MonitorTabContent(
                     }
                     Text(
                         text = if (isScanning) stringResource(R.string.action_scanning) else stringResource(R.string.action_verify),
-                        color = if (endpoints.isNotEmpty()) Color.White else NocColors.TextMuted,
+                        color = if (hasActiveNodes) Color.White else NocColors.TextMuted,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -925,11 +983,14 @@ private fun MonitorTabContent(
                     }
 
                     item(key = "status_filters") {
-                        val filterItems = listOf(
-                            StatusFilter.ALL to stringResource(R.string.filter_status_all),
-                            StatusFilter.DOWN to (stringResource(R.string.filter_status_down) + " (" + downCount + ")"),
-                            StatusFilter.WARNING to (stringResource(R.string.filter_status_warning) + " (" + warnCount + ")")
-                        )
+                        val filterItems = buildList {
+                            add(StatusFilter.ALL to stringResource(R.string.filter_status_all))
+                            add(StatusFilter.DOWN to (stringResource(R.string.filter_status_down) + " (" + downCount + ")"))
+                            add(StatusFilter.WARNING to (stringResource(R.string.filter_status_warning) + " (" + warnCount + ")"))
+                            if (pausedCount > 0 || selectedStatusFilter == StatusFilter.PAUSED) {
+                                add(StatusFilter.PAUSED to (stringResource(R.string.filter_status_paused) + " (" + pausedCount + ")"))
+                            }
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(filterItems) { (filter, label) ->
                                 val isSelected = selectedStatusFilter == filter
@@ -937,6 +998,7 @@ private fun MonitorTabContent(
                                     StatusFilter.ALL -> NocColors.NeonPurple
                                     StatusFilter.DOWN -> NocColors.NeonRed
                                     StatusFilter.WARNING -> NocColors.NeonAmber
+                                    StatusFilter.PAUSED -> NocColors.TextSecondary
                                 }
                                 FilterChip(
                                     selected = isSelected,
@@ -1157,11 +1219,12 @@ private fun EndpointCard(
     onClick: () -> Unit
 ) {
     val severity = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
-    val statusColor = when (endpoint.status) {
-        ServiceStatus.CHECKING -> NocColors.NeonBlue
-        ServiceStatus.UNKNOWN -> NocColors.TextMuted
-        ServiceStatus.DOWN -> NocColors.NeonRed
-        ServiceStatus.UP -> when (severity) {
+    val statusColor = when {
+        endpoint.isPaused -> NocColors.TextMuted
+        endpoint.status == ServiceStatus.CHECKING -> NocColors.NeonBlue
+        endpoint.status == ServiceStatus.UNKNOWN -> NocColors.TextMuted
+        endpoint.status == ServiceStatus.DOWN -> NocColors.NeonRed
+        else -> when (severity) {
             HealthSeverity.OK -> NocColors.NeonGreen
             HealthSeverity.WARNING -> NocColors.NeonAmber
             HealthSeverity.CRITICAL -> NocColors.NeonRed
@@ -1170,6 +1233,7 @@ private fun EndpointCard(
     }
 
     val cardBg = when {
+        endpoint.isPaused -> NocColors.SurfaceDark.copy(alpha = 0.72f)
         endpoint.status == ServiceStatus.DOWN -> NocColors.RedTintBg.copy(alpha = 0.65f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.CRITICAL -> NocColors.RedTintBg.copy(alpha = 0.48f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.WARNING -> NocColors.AmberTintBg.copy(alpha = 0.55f)
@@ -1177,13 +1241,15 @@ private fun EndpointCard(
     }
 
     val cardBorder = when {
+        endpoint.isPaused -> NocColors.BorderSubtle.copy(alpha = 0.4f)
         endpoint.status == ServiceStatus.DOWN -> NocColors.NeonRed.copy(alpha = 0.42f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.WARNING -> NocColors.NeonAmber.copy(alpha = 0.38f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.CRITICAL -> NocColors.NeonRed.copy(alpha = 0.38f)
+        endpoint.isPinned -> NocColors.NeonPurpleLight.copy(alpha = 0.4f)
         else -> NocColors.BorderSubtle.copy(alpha = 0.55f)
     }
 
-    val pulseAlpha = if (endpoint.status == ServiceStatus.CHECKING) {
+    val pulseAlpha = if (!endpoint.isPaused && endpoint.status == ServiceStatus.CHECKING) {
         val transition = rememberInfiniteTransition(label = "checking_pulse")
         transition.animateFloat(
             initialValue = 0.25f,
@@ -1226,25 +1292,49 @@ private fun EndpointCard(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text(
-                        text = endpoint.name,
-                        color = NocColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = endpoint.name,
+                            color = if (endpoint.isPaused) NocColors.TextSecondary else NocColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (endpoint.isPinned) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.PushPin,
+                                contentDescription = stringResource(R.string.badge_pinned),
+                                tint = NocColors.NeonPurpleLight,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "${endpoint.host}:${endpoint.port} • ${endpoint.checkType.name}",
                         color = NocColors.TextSecondary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (endpoint.notes.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = endpoint.notes,
+                            color = NocColors.TextMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
-            if (endpoint.history.isNotEmpty()) {
+            if (endpoint.history.isNotEmpty() && !endpoint.isPaused) {
                 Spacer(modifier = Modifier.width(8.dp))
                 EndpointSparkline(
                     history = endpoint.history.takeLast(10),
@@ -1259,15 +1349,16 @@ private fun EndpointCard(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = when (endpoint.status) {
-                        ServiceStatus.UP -> "${endpoint.latencyMs ?: 0} ms"
-                        ServiceStatus.DOWN -> endpoint.httpCode?.let { "HTTP $it" } ?: "TIMEOUT"
-                        ServiceStatus.CHECKING -> "..."
-                        ServiceStatus.UNKNOWN -> stringResource(R.string.status_ready)
+                    text = when {
+                        endpoint.isPaused -> stringResource(R.string.status_paused)
+                        endpoint.status == ServiceStatus.UP -> "${endpoint.latencyMs ?: 0} ms"
+                        endpoint.status == ServiceStatus.DOWN -> endpoint.httpCode?.let { "HTTP $it" } ?: "TIMEOUT"
+                        endpoint.status == ServiceStatus.CHECKING -> "..."
+                        else -> stringResource(R.string.status_ready)
                     },
                     color = statusColor,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
+                    fontSize = if (endpoint.isPaused) 11.sp else 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))

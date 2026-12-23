@@ -32,20 +32,26 @@ object ReportExporter {
         endpoints: List<Endpoint>,
         thresholds: LatencyThresholds = LatencyThresholds()
     ): String {
-        val okCount = endpoints.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.OK }
-        val warnCount = endpoints.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.WARNING }
-        val critCount = endpoints.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.CRITICAL }
+        val activeNodes = endpoints.filterNot { it.isPaused }
+        val pausedCount = endpoints.count { it.isPaused }
+        val okCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.OK }
+        val warnCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.WARNING }
+        val critCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.CRITICAL }
 
         return buildString {
             appendLine("Pocket NOC Report - " + profileName)
             appendLine("Generated: " + formatTs(System.currentTimeMillis()))
-            appendLine("Summary: OK=" + okCount + " / WARN=" + warnCount + " / CRIT=" + critCount + " / TOTAL=" + endpoints.size)
+            appendLine("Summary: OK=" + okCount + " / WARN=" + warnCount + " / CRIT=" + critCount + " / PAUSED=" + pausedCount + " / TOTAL=" + endpoints.size)
             appendLine("----------------------------------------")
             endpoints.forEach { ep ->
-                val sev = evaluateSeverity(ep.status, ep.latencyMs, thresholds)
-                val lat = ep.latencyMs?.let { it.toString() + " ms" } ?: "--"
-                val code = ep.httpCode?.let { " (HTTP " + it + ")" } ?: ""
-                appendLine("[" + sev.name + "] " + ep.name + " (" + ep.host + ":" + ep.port + " / " + ep.checkType.name + ") -> " + ep.status.name + " - " + lat + code)
+                if (ep.isPaused) {
+                    appendLine("[PAUSED] " + ep.name + " (" + ep.host + ":" + ep.port + " / " + ep.checkType.name + ")")
+                } else {
+                    val sev = evaluateSeverity(ep.status, ep.latencyMs, thresholds)
+                    val lat = ep.latencyMs?.let { it.toString() + " ms" } ?: "--"
+                    val code = ep.httpCode?.let { " (HTTP " + it + ")" } ?: ""
+                    appendLine("[" + sev.name + "] " + ep.name + " (" + ep.host + ":" + ep.port + " / " + ep.checkType.name + ") -> " + ep.status.name + " - " + lat + code)
+                }
             }
         }.trimEnd()
     }

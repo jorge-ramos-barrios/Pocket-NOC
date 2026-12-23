@@ -40,10 +40,13 @@ class NocStorage(context: Context) {
                 if (ep.httpCode != null) put("httpCode", ep.httpCode)
                 put("lastChecked", ep.lastChecked)
                 put("history", historyArray)
+                put("notes", ep.notes)
+                put("isPaused", ep.isPaused)
+                put("isPinned", ep.isPinned)
             }
             jsonArray.put(obj)
         }
-        prefs.edit().putString("endpoints_json", jsonArray.toString()).apply()
+        prefs.edit().putString("endpoints_json", jsonArray.toString()).commit()
     }
 
     fun loadEndpoints(): List<Endpoint> {
@@ -61,11 +64,11 @@ class NocStorage(context: Context) {
                         historyList.add(
                             CheckRecord(
                                 timestamp = recObj.optString("timestamp", "--:--:--"),
-                                latencyMs = if (recObj.has("latencyMs")) recObj.getLong("latencyMs") else null,
+                                latencyMs = if (recObj.has("latencyMs") && !recObj.isNull("latencyMs")) recObj.getLong("latencyMs") else null,
                                 status = runCatching {
                                     ServiceStatus.valueOf(recObj.optString("status", "UNKNOWN"))
                                 }.getOrDefault(ServiceStatus.UNKNOWN),
-                                httpCode = if (recObj.has("httpCode")) recObj.getInt("httpCode") else null
+                                httpCode = if (recObj.has("httpCode") && !recObj.isNull("httpCode")) recObj.getInt("httpCode") else null
                             )
                         )
                     }
@@ -83,10 +86,13 @@ class NocStorage(context: Context) {
                         status = runCatching {
                             ServiceStatus.valueOf(obj.optString("status", "UNKNOWN"))
                         }.getOrDefault(ServiceStatus.UNKNOWN),
-                        latencyMs = if (obj.has("latencyMs")) obj.getLong("latencyMs") else null,
-                        httpCode = if (obj.has("httpCode")) obj.getInt("httpCode") else null,
+                        latencyMs = if (obj.has("latencyMs") && !obj.isNull("latencyMs")) obj.getLong("latencyMs") else null,
+                        httpCode = if (obj.has("httpCode") && !obj.isNull("httpCode")) obj.getInt("httpCode") else null,
                         lastChecked = obj.optString("lastChecked", "--:--:--"),
-                        history = historyList
+                        history = historyList,
+                        notes = obj.optString("notes", ""),
+                        isPaused = obj.optBoolean("isPaused", false),
+                        isPinned = obj.optBoolean("isPinned", false)
                     )
                 )
             }
@@ -164,6 +170,9 @@ class NocStorage(context: Context) {
                 put("port", ep.port)
                 put("group", ep.group)
                 put("checkType", ep.checkType.name)
+                put("notes", ep.notes)
+                put("isPaused", ep.isPaused)
+                put("isPinned", ep.isPinned)
             }
             jsonArray.put(obj)
         }
@@ -185,7 +194,10 @@ class NocStorage(context: Context) {
                         group = obj.optString("group", "General").trim().ifEmpty { "General" },
                         checkType = runCatching {
                             CheckType.valueOf(obj.optString("checkType", "TCP"))
-                        }.getOrDefault(CheckType.TCP)
+                        }.getOrDefault(CheckType.TCP),
+                        notes = obj.optString("notes", "").trim(),
+                        isPaused = obj.optBoolean("isPaused", false),
+                        isPinned = obj.optBoolean("isPinned", false)
                     )
                 )
             }

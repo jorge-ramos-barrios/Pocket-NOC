@@ -59,6 +59,7 @@ class MonitorWorker(
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
 
         val updatedEndpoints = currentEndpoints.map { ep ->
+            if (ep.isPaused) return@map ep
             val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
 
             storage.appendLatencySample(

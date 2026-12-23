@@ -146,4 +146,17 @@
     <string name="chart_tap_hint">Tap or drag chart to inspect samples</string>
     <string name="chart_sample_label">Sample @ %1$s</string>
     <string name="chart_latest_label">Latest</string>
+    <string name="edit_server_title">Edit Server</string>
+    <string name="add_notes_label">Notes (optional: location, model, details)</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="status_paused">PAUSED</string>
+    <string name="badge_pinned">PINNED</string>
+    <string name="filter_status_paused">Paused</string>
+    <string name="detail_notes_title">Notes</string>
+    <string name="detail_paused_banner">Maintenance mode active: automatic checks and alerts are paused.</string>
+    <string name="detail_summary_notes">Notes: %1$s</string>
 </resources>
