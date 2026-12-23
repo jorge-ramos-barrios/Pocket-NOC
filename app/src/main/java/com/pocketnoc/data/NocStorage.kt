@@ -144,6 +144,8 @@ class NocStorage(context: Context) {
             put("autoRefreshSeconds", settings.autoRefreshSeconds)
             put("backgroundAlertsEnabled", settings.backgroundAlertsEnabled)
             put("backgroundIntervalMinutes", settings.backgroundIntervalMinutes)
+            put("continuousMonitoringEnabled", settings.continuousMonitoringEnabled)
+            put("continuousIntervalSeconds", settings.continuousIntervalSeconds)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -156,7 +158,9 @@ class NocStorage(context: Context) {
                 timeoutMs = obj.optInt("timeoutMs", 3000),
                 autoRefreshSeconds = obj.optInt("autoRefreshSeconds", 0),
                 backgroundAlertsEnabled = obj.optBoolean("backgroundAlertsEnabled", false),
-                backgroundIntervalMinutes = obj.optInt("backgroundIntervalMinutes", 15)
+                backgroundIntervalMinutes = obj.optInt("backgroundIntervalMinutes", 15),
+                continuousMonitoringEnabled = obj.optBoolean("continuousMonitoringEnabled", false),
+                continuousIntervalSeconds = obj.optInt("continuousIntervalSeconds", 5).coerceIn(2, 60)
             )
         }.getOrDefault(AppSettings())
     }

@@ -244,4 +244,10 @@
     <string name="lan_probing_host">Probando %1$s...</string>
     <string name="lan_discovered_title">Equipos detectados (%1$d)</string>
     <string name="chart_range_all">Todo</string>
+    <string name="settings_continuous_title">Verificación continua en app</string>
+    <string name="settings_continuous_subtitle">Verifica los nodos en vivo mientras la app está abierta</string>
+    <string name="settings_continuous_interval_title">Frecuencia en vivo</string>
+    <string name="settings_bg_interval_title">Intervalo en segundo plano</string>
+    <string name="settings_bg_interval_subtitle">El mínimo permitido por Android WorkManager es 15 min</string>
+    <string name="badge_live">LIVE</string>
 </resources>

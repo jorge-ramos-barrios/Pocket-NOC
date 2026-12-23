@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -647,28 +648,99 @@ fun SettingsTab(
                 HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = stringResource(R.string.settings_autorefresh_title),
-                    color = NocColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val offLabel = stringResource(R.string.settings_off)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to offLabel, 30 to "30s", 60 to "1m", 300 to "5m").forEach { (sec, label) ->
-                        val selected = settings.autoRefreshSeconds == sec
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onUpdateSettings(settings.copy(autoRefreshSeconds = sec)) },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NocColors.NeonPurple,
-                                selectedLabelColor = Color.White,
-                                containerColor = NocColors.SurfaceElevated,
-                                labelColor = NocColors.TextSecondary
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_continuous_title),
+                            color = NocColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        Text(
+                            text = stringResource(R.string.settings_continuous_subtitle),
+                            color = NocColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = settings.continuousMonitoringEnabled,
+                        onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUpdateSettings(settings.copy(continuousMonitoringEnabled = enabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NocColors.NeonMint
+                        )
+                    )
+                }
+
+                if (settings.continuousMonitoringEnabled) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_continuous_interval_title),
+                        color = NocColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")) { (sec, label) ->
+                            val selected = settings.continuousIntervalSeconds == sec
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdateSettings(settings.copy(continuousIntervalSeconds = sec))
+                                },
+                                label = { Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NocColors.NeonMint.copy(alpha = 0.25f),
+                                    selectedLabelColor = NocColors.NeonMint,
+                                    containerColor = NocColors.SurfaceElevated,
+                                    labelColor = NocColors.TextSecondary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
+                                    selectedBorderColor = NocColors.NeonMint
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_autorefresh_title),
+                        color = NocColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val offLabel = stringResource(R.string.settings_off)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(0 to offLabel, 30 to "30s", 60 to "1m", 300 to "5m")) { (sec, label) ->
+                            val selected = settings.autoRefreshSeconds == sec
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onUpdateSettings(settings.copy(autoRefreshSeconds = sec)) },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NocColors.NeonPurple,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = NocColors.SurfaceElevated,
+                                    labelColor = NocColors.TextSecondary
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -705,6 +777,49 @@ fun SettingsTab(
                             checkedTrackColor = NocColors.NeonPurple
                         )
                     )
+                }
+
+                if (settings.backgroundAlertsEnabled) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.settings_bg_interval_title),
+                        color = NocColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_bg_interval_subtitle),
+                        color = NocColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            listOf(
+                                15 to "15m",
+                                30 to "30m",
+                                60 to "1h",
+                                120 to "2h",
+                                360 to "6h"
+                            )
+                        ) { (mins, label) ->
+                            val selected = settings.backgroundIntervalMinutes == mins
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onUpdateSettings(settings.copy(backgroundIntervalMinutes = mins))
+                                },
+                                label = { Text(label, fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NocColors.NeonPurple,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = NocColors.SurfaceElevated,
+                                    labelColor = NocColors.TextSecondary
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }

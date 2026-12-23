@@ -165,6 +165,8 @@ fun PocketNocApp(storage: NocStorage) {
     var netInfo by remember { mutableStateOf(safeNetInfo()) }
 
     var isScanning by remember { mutableStateOf(false) }
+    var isContinuousTicking by remember { mutableStateOf(false) }
+    var isAppInForeground by remember { mutableStateOf(true) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var profilePendingDelete by remember { mutableStateOf<NetworkProfile?>(null) }
@@ -240,14 +242,20 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
-    fun runAllChecks() {
-        if (endpoints.none { !it.isPaused } || isScanning) return
-        scope.launch {
-            isScanning = true
-            val snapshot = endpoints
-            val timeoutMs = settings.timeoutMs
-            endpoints = snapshot.map { if (it.isPaused) it else it.copy(status = ServiceStatus.CHECKING) }
+    suspend fun performChecks(silent: Boolean) {
+        if (endpoints.none { !it.isPaused } || isScanning || isContinuousTicking) return
+        val targetProfileId = activeProfileId
+        val snapshot = endpoints
+        val timeoutMs = settings.timeoutMs
 
+        if (silent) {
+            isContinuousTicking = true
+        } else {
+            isScanning = true
+            endpoints = snapshot.map { if (it.isPaused) it else it.copy(status = ServiceStatus.CHECKING) }
+        }
+
+        try {
             val (refreshedNet, refreshedThresholds, results) = withContext(Dispatchers.IO) {
                 val nInfo = safeNetInfo()
                 val th = storage.loadLatencyThresholds(context)
@@ -280,6 +288,8 @@ fun PocketNocApp(storage: NocStorage) {
                 Triple(nInfo, th, checkedList)
             }
 
+            if (activeProfileId != targetProfileId) return
+
             netInfo = refreshedNet
             thresholds = refreshedThresholds
 
@@ -290,13 +300,44 @@ fun PocketNocApp(storage: NocStorage) {
                 }
             }
 
+            val resultsById = results.associateBy { it.id }
+            val mergedEndpoints = endpoints.map { current ->
+                val checked = resultsById[current.id]
+                if (checked != null && !current.isPaused) {
+                    checked.copy(
+                        name = current.name,
+                        host = current.host,
+                        port = current.port,
+                        group = current.group,
+                        checkType = current.checkType,
+                        notes = current.notes,
+                        isPaused = current.isPaused,
+                        isPinned = current.isPinned
+                    )
+                } else {
+                    current
+                }
+            }
+
             val finalAlerts = updatedAlerts.take(50)
             alerts = finalAlerts
-            persistEndpoints(results)
+            persistEndpoints(mergedEndpoints)
             withContext(Dispatchers.IO) {
                 storage.saveAlerts(finalAlerts)
             }
-            isScanning = false
+        } finally {
+            if (silent) {
+                isContinuousTicking = false
+            } else {
+                isScanning = false
+            }
+        }
+    }
+
+    fun runAllChecks() {
+        if (endpoints.none { !it.isPaused } || isScanning) return
+        scope.launch {
+            performChecks(silent = false)
         }
     }
 
@@ -343,7 +384,12 @@ fun PocketNocApp(storage: NocStorage) {
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME && !isScanning) {
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    isAppInForeground = true
+                } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    isAppInForeground = false
+                }
+                if (event == Lifecycle.Event.ON_RESUME && !isScanning && !isContinuousTicking) {
                     scope.launch {
                         val loaded = withContext(Dispatchers.IO) {
                             val refreshedProfiles = storage.ensureDefaultProfiles(
@@ -383,12 +429,34 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
-    LaunchedEffect(settings.autoRefreshSeconds, endpoints.size) {
+    LaunchedEffect(
+        settings.continuousMonitoringEnabled,
+        settings.continuousIntervalSeconds,
+        isAppInForeground,
+        activeProfileId
+    ) {
+        if (settings.continuousMonitoringEnabled && isAppInForeground) {
+            val cadenceMs = settings.continuousIntervalSeconds.coerceIn(2, 60) * 1000L
+            while (true) {
+                if (endpoints.any { !it.isPaused } && !isScanning && !isContinuousTicking) {
+                    performChecks(silent = true)
+                }
+                delay(cadenceMs)
+            }
+        }
+    }
+
+    LaunchedEffect(
+        settings.continuousMonitoringEnabled,
+        settings.autoRefreshSeconds,
+        endpoints.size,
+        isAppInForeground
+    ) {
         val intervalSec = settings.autoRefreshSeconds
-        if (intervalSec > 0 && endpoints.any { !it.isPaused }) {
+        if (!settings.continuousMonitoringEnabled && isAppInForeground && intervalSec > 0 && endpoints.any { !it.isPaused }) {
             while (true) {
                 delay(intervalSec * 1000L)
-                if (!isScanning && endpoints.any { !it.isPaused }) {
+                if (!isScanning && !isContinuousTicking && endpoints.any { !it.isPaused }) {
                     runAllChecks()
                 }
             }
@@ -458,6 +526,7 @@ fun PocketNocApp(storage: NocStorage) {
                         selectedStatusFilter = selectedStatusFilter,
                         searchQuery = searchQuery,
                         isScanning = isScanning,
+                        isContinuousActive = settings.continuousMonitoringEnabled && isAppInForeground,
                         onSelectProfile = { switchProfile(it) },
                         onAddProfile = { showNewProfileDialog = true },
                         onRequestDeleteProfile = { profilePendingDelete = it },
@@ -904,6 +973,7 @@ private fun MonitorTabContent(
     selectedStatusFilter: StatusFilter,
     searchQuery: String,
     isScanning: Boolean,
+    isContinuousActive: Boolean,
     onSelectProfile: (String) -> Unit,
     onAddProfile: () -> Unit,
     onRequestDeleteProfile: (NetworkProfile) -> Unit,
@@ -997,7 +1067,7 @@ private fun MonitorTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PocketNocShieldLogo(size = 34.dp, isScanning = isScanning)
+                PocketNocShieldLogo(size = 34.dp, isScanning = isScanning || isContinuousActive)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.app_name),
@@ -1006,11 +1076,38 @@ private fun MonitorTabContent(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                PulsingStatusDot(
-                    color = headerDotColor,
-                    isPulsing = isScanning || downCount > 0 || activeCount > 0,
-                    dotSize = 7.dp
-                )
+                if (isContinuousActive) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = NocColors.GreenTintBg,
+                        border = BorderStroke(1.dp, NocColors.NeonMint.copy(alpha = 0.65f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PulsingStatusDot(
+                                color = NocColors.NeonMint,
+                                isPulsing = true,
+                                dotSize = 5.dp
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(R.string.badge_live),
+                                color = NocColors.NeonMint,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    PulsingStatusDot(
+                        color = headerDotColor,
+                        isPulsing = isScanning || downCount > 0 || activeCount > 0,
+                        dotSize = 7.dp
+                    )
+                }
             }
 
             val verifyInteraction = remember { MutableInteractionSource() }

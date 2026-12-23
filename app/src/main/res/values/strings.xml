@@ -244,4 +244,10 @@
     <string name="lan_probing_host">Probing %1$s...</string>
     <string name="lan_discovered_title">Discovered Hosts (%1$d)</string>
     <string name="chart_range_all">All</string>
+    <string name="settings_continuous_title">Continuous in-app checks</string>
+    <string name="settings_continuous_subtitle">Keep verifying nodes live while the app is open</string>
+    <string name="settings_continuous_interval_title">Live check cadence</string>
+    <string name="settings_bg_interval_title">Background check interval</string>
+    <string name="settings_bg_interval_subtitle">Minimum allowed by Android WorkManager is 15 min</string>
+    <string name="badge_live">LIVE</string>
 </resources>
