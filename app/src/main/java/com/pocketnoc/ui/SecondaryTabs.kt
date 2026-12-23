@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.*
@@ -33,27 +34,79 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.data.loadLatencySamples
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.AppLanguage
 import com.pocketnoc.model.AppSettings
 import com.pocketnoc.model.Endpoint
+import com.pocketnoc.model.HealthSeverity
+import com.pocketnoc.model.LatencyThresholds
 import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.model.ServiceStatus
+import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.network.NetworkMonitor
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class HistoryDisplayItem(
+    val endpointName: String,
+    val hostInfo: String,
+    val timestampEpochMs: Long,
+    val formattedTime: String,
+    val latencyMs: Long?,
+    val status: ServiceStatus,
+    val httpCode: Int?
+)
 
 @Composable
 fun HistoryTab(
     endpoints: List<Endpoint>,
-    netInfo: LocalNetworkInfo
+    netInfo: LocalNetworkInfo,
+    storage: NocStorage,
+    thresholds: LatencyThresholds
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var copiedNotice by remember { mutableStateOf(false) }
 
     val allRecords = remember(endpoints) {
-        endpoints.flatMap { ep ->
-            ep.history.map { rec -> Triple(ep.name, "${ep.host}:${ep.port}", rec) }
-        }.reversed()
+        val dateFmt = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
+        val itemsList = mutableListOf<HistoryDisplayItem>()
+        endpoints.forEach { ep ->
+            val hostLabel = "${ep.host}:${ep.port}"
+            val samples = storage.loadLatencySamples(context, ep.id)
+            if (samples.isNotEmpty()) {
+                samples.forEach { s ->
+                    itemsList.add(
+                        HistoryDisplayItem(
+                            endpointName = ep.name,
+                            hostInfo = hostLabel,
+                            timestampEpochMs = s.timestampEpochMs,
+                            formattedTime = dateFmt.format(Date(s.timestampEpochMs)),
+                            latencyMs = s.latencyMs,
+                            status = s.status,
+                            httpCode = s.httpCode
+                        )
+                    )
+                }
+            } else {
+                ep.history.forEachIndexed { idx, rec ->
+                    itemsList.add(
+                        HistoryDisplayItem(
+                            endpointName = ep.name,
+                            hostInfo = hostLabel,
+                            timestampEpochMs = idx.toLong(),
+                            formattedTime = rec.timestamp,
+                            latencyMs = rec.latencyMs,
+                            status = rec.status,
+                            httpCode = rec.httpCode
+                        )
+                    )
+                }
+            }
+        }
+        itemsList.sortedByDescending { it.timestampEpochMs }.take(250)
     }
 
     Column(
@@ -121,9 +174,15 @@ fun HistoryTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(allRecords) { (name, hostInfo, rec) ->
+                items(allRecords) { rec ->
                     val isUp = rec.status == ServiceStatus.UP
-                    val color = if (isUp) NocColors.NeonGreen else NocColors.NeonRed
+                    val severity = evaluateSeverity(rec.status, rec.latencyMs, thresholds)
+                    val color = when {
+                        !isUp -> NocColors.NeonRed
+                        severity == HealthSeverity.CRITICAL -> NocColors.NeonRed
+                        severity == HealthSeverity.WARNING -> NocColors.NeonAmber
+                        else -> NocColors.NeonGreen
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = NocColors.SurfaceDark,
@@ -137,7 +196,10 @@ fun HistoryTab(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .size(9.dp)
@@ -147,13 +209,13 @@ fun HistoryTab(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = name,
+                                        text = rec.endpointName,
                                         color = NocColors.TextPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = hostInfo,
+                                        text = rec.hostInfo,
                                         color = NocColors.TextSecondary,
                                         fontSize = 12.sp
                                     )
@@ -167,7 +229,7 @@ fun HistoryTab(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = rec.timestamp,
+                                    text = rec.formattedTime,
                                     color = NocColors.TextMuted,
                                     fontSize = 11.sp
                                 )
@@ -278,10 +340,12 @@ fun AlertsTab(
 @Composable
 fun SettingsTab(
     settings: AppSettings,
+    thresholds: LatencyThresholds,
     netInfo: LocalNetworkInfo,
     endpoints: List<Endpoint>,
     storage: NocStorage,
     onUpdateSettings: (AppSettings) -> Unit,
+    onUpdateThresholds: (LatencyThresholds) -> Unit,
     onImportEndpoints: (List<Endpoint>) -> Unit
 ) {
     val context = LocalContext.current
@@ -290,6 +354,9 @@ fun SettingsTab(
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val warningOptions = listOf(100L, 150L, 250L, 400L)
+    val criticalOptions = listOf(300L, 500L, 800L, 1000L)
 
     Column(
         modifier = Modifier
@@ -484,6 +551,113 @@ fun SettingsTab(
                             checkedTrackColor = NocColors.NeonPurple
                         )
                     )
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = NocColors.SurfaceDark,
+            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Speed,
+                        contentDescription = null,
+                        tint = NocColors.NeonAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.thresholds_title),
+                        color = NocColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.thresholds_subtitle),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.threshold_warning_label),
+                    color = NocColors.NeonAmber,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    warningOptions.forEach { ms ->
+                        val selected = thresholds.warningMs == ms
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                val nextCrit = if (thresholds.criticalMs >= ms + 50L) {
+                                    thresholds.criticalMs
+                                } else {
+                                    criticalOptions.first { it >= ms + 50L }
+                                }
+                                onUpdateThresholds(LatencyThresholds(warningMs = ms, criticalMs = nextCrit))
+                            },
+                            label = { Text("${ms}ms", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonAmber.copy(alpha = 0.25f),
+                                selectedLabelColor = NocColors.NeonAmber,
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = NocColors.BorderSubtle,
+                                selectedBorderColor = NocColors.NeonAmber
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.threshold_critical_label),
+                    color = NocColors.NeonRed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    criticalOptions.forEach { ms ->
+                        val selected = thresholds.criticalMs == ms
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                val nextWarn = if (thresholds.warningMs <= ms - 50L) {
+                                    thresholds.warningMs
+                                } else {
+                                    warningOptions.last { it <= ms - 50L }
+                                }
+                                onUpdateThresholds(LatencyThresholds(warningMs = nextWarn, criticalMs = ms))
+                            },
+                            label = { Text("${ms}ms", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonRed.copy(alpha = 0.25f),
+                                selectedLabelColor = NocColors.NeonRed,
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.TextSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = NocColors.BorderSubtle,
+                                selectedBorderColor = NocColors.NeonRed
+                            )
+                        )
+                    }
                 }
             }
         }

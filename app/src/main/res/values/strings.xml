@@ -127,4 +127,8 @@
     <string name="profile_name_hint">Profile name (e.g., Office, CCTV)</string>
     <string name="profile_delete_title">Delete profile?</string>
     <string name="profile_delete_message">This will remove profile "%1$s" and its nodes.</string>
+    <string name="thresholds_subtitle">Sets amber (warning) and red (critical) latency limits.</string>
+    <string name="threshold_warning_label">Warning (amber)</string>
+    <string name="threshold_critical_label">Critical (red)</string>
+    <string name="templates_hint">Tap a template to prefill fields</string>
 </resources>

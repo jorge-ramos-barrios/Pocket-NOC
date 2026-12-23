@@ -40,6 +40,7 @@ import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.data.saveProfiles
 import com.pocketnoc.data.loadLatencyThresholds
+import com.pocketnoc.data.saveLatencyThresholds
 import com.pocketnoc.data.loadLatencySamples
 import com.pocketnoc.data.getActiveProfileId
 import com.pocketnoc.data.ensureDefaultProfiles
@@ -394,7 +395,9 @@ fun PocketNocApp(storage: NocStorage) {
 
                     NavTab.HISTORY -> HistoryTab(
                         endpoints = endpoints,
-                        netInfo = netInfo
+                        netInfo = netInfo,
+                        storage = storage,
+                        thresholds = thresholds
                     )
 
                     NavTab.ALERTS -> AlertsTab(
@@ -407,6 +410,7 @@ fun PocketNocApp(storage: NocStorage) {
 
                     NavTab.SETTINGS -> SettingsTab(
                         settings = settings,
+                        thresholds = thresholds,
                         netInfo = netInfo,
                         endpoints = endpoints,
                         storage = storage,
@@ -420,6 +424,10 @@ fun PocketNocApp(storage: NocStorage) {
                                     intervalMinutes = updated.backgroundIntervalMinutes
                                 )
                             }
+                        },
+                        onUpdateThresholds = { updated ->
+                            thresholds = updated
+                            storage.saveLatencyThresholds(context, updated)
                         },
                         onImportEndpoints = { imported ->
                             val merged = endpoints + imported

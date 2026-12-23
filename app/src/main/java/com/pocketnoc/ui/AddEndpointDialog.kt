@@ -2,8 +2,12 @@ package com.pocketnoc.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pocketnoc.R
 import com.pocketnoc.model.CheckType
+import com.pocketnoc.model.DefaultNocTemplates
 
 @Composable
 fun AddEndpointDialog(
@@ -48,14 +53,52 @@ fun AddEndpointDialog(
             color = NocColors.SurfaceDark,
             border = BorderStroke(1.dp, NocColors.NeonPurple.copy(alpha = 0.6f))
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.add_server_title),
                     color = NocColors.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = stringResource(R.string.templates_title),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(DefaultNocTemplates.items, key = { it.id }) { tpl ->
+                        AssistChip(
+                            onClick = {
+                                name = tpl.defaultName
+                                host = tpl.defaultHost
+                                portText = tpl.defaultPort.toString()
+                                group = tpl.defaultGroup
+                                checkType = tpl.defaultCheckType
+                            },
+                            label = { Text(tpl.label, fontSize = 11.sp) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.NeonBlue
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = NocColors.BorderSubtle
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

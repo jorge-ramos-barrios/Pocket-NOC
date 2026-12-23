@@ -127,4 +127,8 @@
     <string name="profile_name_hint">Nombre del perfil (ej. Oficina, CCTV)</string>
     <string name="profile_delete_title">¿Eliminar perfil?</string>
     <string name="profile_delete_message">Esto eliminará el perfil "%1$s" y sus nodos.</string>
+    <string name="thresholds_subtitle">Define los límites de latencia ámbar (advertencia) y rojo (crítico).</string>
+    <string name="threshold_warning_label">Advertencia (ámbar)</string>
+    <string name="threshold_critical_label">Crítico (rojo)</string>
+    <string name="templates_hint">Toca una plantilla para llenar los campos</string>
 </resources>
