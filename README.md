@@ -2,7 +2,7 @@
 
 Aplicación móvil desarrollada en **Kotlin y Jetpack Compose (Material 3)** para el monitoreo de disponibilidad y latencia de red desde Android (**TCP/HTTP/HTTPS**), con chequeos periódicos en segundo plano mediante **WorkManager**, widget oscuro de pantalla de inicio, persistencia local en JSON y suite integrada de diagnóstico en campo (**Toolbox**).
 
-> **Nota de portafolio:** Repositorio completamente sanitizado. No contiene direcciones IP productivas, credenciales ni llaves de firma. El keystore (`pocket-noc.jks`) y sus credenciales se inyectan exclusivamente en tiempo de compilación mediante variables de entorno/secretos en GitHub Actions. Las plantillas rápidas (`DefaultNocTemplates`) utilizan únicamente DNS públicos (`1.1.1.1`, `8.8.8.8`) e IPs privadas genéricas de ejemplo (`192.168.1.x`), y las vistas previas en `docs/assets/` son mockups vectoriales con datos de demostración.
+> **Nota de portafolio:** Repositorio completamente sanitizado. No contiene direcciones IP productivas, credenciales ni llaves de firma. El keystore (`pocket-noc.jks`) y sus credenciales se inyectan exclusivamente en tiempo de compilación mediante variables de entorno/secretos en GitHub Actions. Las plantillas rápidas (`DefaultNocTemplates`) utilizan únicamente DNS públicos (`1.1.1.1`, `8.8.8.8`) e IPs privadas genéricas de ejemplo (`192.168.1.x`), y las vistas previas en `docs/assets/` son mockups vectoriales con datos de demostración. *(Proyecto desarrollado con apoyo de IA bajo mi especificación, dirección y validación funcional).*
 
 ## Arquitectura Visual
 
