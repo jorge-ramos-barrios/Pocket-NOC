@@ -12,21 +12,28 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.pocketnoc.R
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.DefaultNocTemplates
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEndpointDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var portText by remember { mutableStateOf("443") }
@@ -40,6 +47,8 @@ fun AddEndpointDialog(
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = NocColors.NeonPurpleLight,
         unfocusedBorderColor = NocColors.BorderSubtle,
+        focusedContainerColor = NocColors.BgDark.copy(alpha = 0.65f),
+        unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.45f),
         focusedTextColor = NocColors.TextPrimary,
         unfocusedTextColor = NocColors.TextPrimary,
         focusedLabelColor = NocColors.NeonPurpleLight,
@@ -47,170 +56,190 @@ fun AddEndpointDialog(
         cursorColor = NocColors.NeonPurpleLight
     )
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.NeonPurple.copy(alpha = 0.6f))
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = NocColors.SurfaceDark,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(color = NocColors.BorderSubtle)
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+            Text(
+                text = stringResource(R.string.add_server_title),
+                color = NocColors.TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(R.string.templates_title),
+                color = NocColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DefaultNocTemplates.items, key = { it.id }) { tpl ->
+                    AssistChip(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            name = tpl.defaultName
+                            host = tpl.defaultHost
+                            portText = tpl.defaultPort.toString()
+                            group = tpl.defaultGroup
+                            checkType = tpl.defaultCheckType
+                        },
+                        label = { Text(tpl.label, fontSize = 11.sp) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = NocColors.SurfaceElevated,
+                            labelColor = NocColors.NeonBlue
+                        ),
+                        border = AssistChipDefaults.assistChipBorder(
+                            enabled = true,
+                            borderColor = NocColors.BorderSubtle.copy(alpha = 0.7f)
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.add_server_title),
-                    color = NocColors.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = stringResource(R.string.templates_title),
-                    color = NocColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(DefaultNocTemplates.items, key = { it.id }) { tpl ->
-                        AssistChip(
-                            onClick = {
-                                name = tpl.defaultName
-                                host = tpl.defaultHost
-                                portText = tpl.defaultPort.toString()
-                                group = tpl.defaultGroup
-                                checkType = tpl.defaultCheckType
-                            },
-                            label = { Text(tpl.label, fontSize = 11.sp) },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = NocColors.SurfaceElevated,
-                                labelColor = NocColors.NeonBlue
-                            ),
-                            border = AssistChipDefaults.assistChipBorder(
-                                enabled = true,
-                                borderColor = NocColors.BorderSubtle
+                CheckType.entries.forEach { type ->
+                    val selected = checkType == type
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            checkType = type
+                            if (portText == "443" || portText == "80") {
+                                portText = if (type == CheckType.HTTP) "80" else "443"
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = type.name,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
                             )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CheckType.entries.forEach { type ->
-                        val selected = checkType == type
-                        FilterChip(
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NocColors.NeonPurple,
+                            selectedLabelColor = Color.White,
+                            containerColor = NocColors.SurfaceElevated,
+                            labelColor = NocColors.TextSecondary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
                             selected = selected,
-                            onClick = {
-                                checkType = type
-                                if (portText == "443" || portText == "80") {
-                                    portText = if (type == CheckType.HTTP) "80" else "443"
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = type.name,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NocColors.NeonPurple,
-                                selectedLabelColor = Color.White,
-                                containerColor = NocColors.SurfaceElevated,
-                                labelColor = NocColors.TextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = NocColors.BorderSubtle,
-                                selectedBorderColor = NocColors.NeonPurpleLight
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.add_name_label)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text(stringResource(R.string.add_host_label)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = portText,
-                        onValueChange = { portText = it.filter { c -> c.isDigit() } },
-                        label = { Text(stringResource(R.string.add_port_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = fieldColors,
+                            borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
+                            selectedBorderColor = NocColors.NeonPurpleLight
+                        ),
                         modifier = Modifier.weight(1f)
                     )
-
-                    OutlinedTextField(
-                        value = group,
-                        onValueChange = { group = it },
-                        label = { Text(stringResource(R.string.add_group_label)) },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1.4f)
-                    )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.add_name_label)) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                label = { Text(stringResource(R.string.add_host_label)) },
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                shape = RoundedCornerShape(12.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = portText,
+                    onValueChange = { portText = it.filter { c -> c.isDigit() } },
+                    label = { Text(stringResource(R.string.add_port_label)) },
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f)
+                )
+
+                OutlinedTextField(
+                    value = group,
+                    onValueChange = { group = it },
+                    label = { Text(stringResource(R.string.add_group_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1.4f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            val port = portText.toIntOrNull() ?: 443
-                            val cleanGroup = group.trim().ifEmpty { "General" }
-                            onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType)
-                        },
-                        enabled = isValid,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NocColors.NeonPurple,
-                            disabledContainerColor = NocColors.SurfaceElevated
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(stringResource(R.string.action_save), color = Color.White, fontWeight = FontWeight.SemiBold)
-                    }
+                    Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
+                }
+                Button(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val port = portText.toIntOrNull() ?: 443
+                        val cleanGroup = group.trim().ifEmpty { "General" }
+                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType)
+                    },
+                    enabled = isValid,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NocColors.NeonPurple,
+                        disabledContainerColor = NocColors.SurfaceElevated
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.3f)
+                ) {
+                    Text(stringResource(R.string.action_save), color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

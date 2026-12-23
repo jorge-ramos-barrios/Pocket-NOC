@@ -1,8 +1,8 @@
 package com.pocketnoc.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,14 +29,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.pocketnoc.R
 import com.pocketnoc.data.BackupImportResult
 import com.pocketnoc.data.NocStorage
@@ -79,6 +82,7 @@ fun HistoryTab(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     var actionNotice by remember { mutableStateOf<String?>(null) }
 
     val samplesByEndpointId = remember(endpoints) {
@@ -165,6 +169,7 @@ fun HistoryTab(
         ) {
             Button(
                 onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val report = buildString {
                         appendLine(ReportExporter.buildTextSummary(activeProfileName, endpoints, thresholds))
                         appendLine(context.getString(R.string.report_local_net, netInfo.connectionType, netInfo.localIp))
@@ -177,7 +182,7 @@ fun HistoryTab(
                     containerColor = NocColors.NeonPurple,
                     disabledContainerColor = NocColors.SurfaceElevated
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -197,6 +202,7 @@ fun HistoryTab(
 
             OutlinedButton(
                 onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     if (allRecords.isEmpty()) {
                         actionNotice = context.getString(R.string.csv_export_empty)
                     } else {
@@ -215,9 +221,9 @@ fun HistoryTab(
                 enabled = allRecords.isNotEmpty(),
                 border = BorderStroke(
                     1.dp,
-                    if (allRecords.isNotEmpty()) NocColors.NeonBlue else NocColors.BorderSubtle
+                    if (allRecords.isNotEmpty()) NocColors.NeonBlue.copy(alpha = 0.7f) else NocColors.BorderSubtle
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -254,7 +260,7 @@ fun HistoryTab(
             )
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(allRecords) { rec ->
@@ -267,15 +273,15 @@ fun HistoryTab(
                         else -> NocColors.NeonGreen
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = NocColors.SurfaceDark,
-                        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -285,7 +291,7 @@ fun HistoryTab(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(color)
                                 )
@@ -294,13 +300,14 @@ fun HistoryTab(
                                     Text(
                                         text = rec.endpointName,
                                         color = NocColors.TextPrimary,
-                                        fontSize = 15.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = rec.hostInfo,
                                         color = NocColors.TextSecondary,
-                                        fontSize = 12.sp
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp
                                     )
                                 }
                             }
@@ -308,13 +315,15 @@ fun HistoryTab(
                                 Text(
                                     text = if (isUp) "${rec.latencyMs ?: 0} ms" else (rec.httpCode?.let { "HTTP $it" } ?: "TIMEOUT"),
                                     color = color,
-                                    fontSize = 14.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = rec.formattedTime,
                                     color = NocColors.TextMuted,
-                                    fontSize = 11.sp
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp
                                 )
                             }
                         }
@@ -330,6 +339,7 @@ fun AlertsTab(
     alerts: List<AlertEvent>,
     onClearAlerts: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -355,7 +365,10 @@ fun AlertsTab(
             }
 
             if (alerts.isNotEmpty()) {
-                TextButton(onClick = onClearAlerts) {
+                TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClearAlerts()
+                }) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = null,
@@ -383,15 +396,16 @@ fun AlertsTab(
                 items(alerts, key = { it.id }) { alert ->
                     val color = if (alert.isDown) NocColors.NeonRed else NocColors.NeonGreen
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (alert.isDown) NocColors.RedTintBg else NocColors.GreenTintBg,
-                        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (alert.isDown) NocColors.RedTintBg.copy(alpha = 0.75f) else NocColors.GreenTintBg.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, color.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = alert.endpointName,
@@ -402,6 +416,7 @@ fun AlertsTab(
                                 Text(
                                     text = alert.timestamp,
                                     color = NocColors.TextSecondary,
+                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp
                                 )
                             }
@@ -409,7 +424,8 @@ fun AlertsTab(
                             Text(
                                 text = "${alert.hostInfo} • ${alert.message}",
                                 color = color,
-                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -420,6 +436,7 @@ fun AlertsTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsTab(
     settings: AppSettings,
@@ -435,6 +452,7 @@ fun SettingsTab(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     var selectedLanguage by remember { mutableStateOf(getSavedAppLanguage(context)) }
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -489,13 +507,14 @@ fun SettingsTab(
 
     val warningOptions = listOf(100L, 150L, 250L, 400L)
     val criticalOptions = listOf(300L, 500L, 800L, 1000L)
+    val cardBorder = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.55f))
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = stringResource(R.string.tab_settings),
@@ -505,9 +524,9 @@ fun SettingsTab(
         )
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -543,6 +562,7 @@ fun SettingsTab(
                         FilterChip(
                             selected = selectedLanguage == lang,
                             onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedLanguage = lang
                                 applyAppLanguage(context, lang)
                             },
@@ -559,9 +579,9 @@ fun SettingsTab(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -585,16 +605,17 @@ fun SettingsTab(
                     Text(
                         text = stringResource(R.string.settings_device_ip, netInfo.localIp),
                         color = NocColors.TextSecondary,
-                        fontSize = 13.sp
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp
                     )
                 }
             }
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -611,7 +632,7 @@ fun SettingsTab(
                         FilterChip(
                             selected = selected,
                             onClick = { onUpdateSettings(settings.copy(timeoutMs = ms)) },
-                            label = { Text("${ms / 1000}s") },
+                            label = { Text("${ms / 1000}s", fontFamily = FontFamily.Monospace) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NocColors.NeonPurple,
                                 selectedLabelColor = Color.White,
@@ -623,7 +644,7 @@ fun SettingsTab(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = NocColors.BorderSubtle)
+                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
@@ -652,7 +673,7 @@ fun SettingsTab(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = NocColors.BorderSubtle)
+                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
@@ -676,6 +697,7 @@ fun SettingsTab(
                     Switch(
                         checked = settings.backgroundAlertsEnabled,
                         onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onUpdateSettings(settings.copy(backgroundAlertsEnabled = enabled))
                         },
                         colors = SwitchDefaults.colors(
@@ -688,9 +710,9 @@ fun SettingsTab(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -737,7 +759,7 @@ fun SettingsTab(
                                 }
                                 onUpdateThresholds(LatencyThresholds(warningMs = ms, criticalMs = nextCrit))
                             },
-                            label = { Text("${ms}ms", fontSize = 12.sp) },
+                            label = { Text("${ms}ms", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NocColors.NeonAmber.copy(alpha = 0.25f),
                                 selectedLabelColor = NocColors.NeonAmber,
@@ -747,7 +769,7 @@ fun SettingsTab(
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selected,
-                                borderColor = NocColors.BorderSubtle,
+                                borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
                                 selectedBorderColor = NocColors.NeonAmber
                             )
                         )
@@ -775,7 +797,7 @@ fun SettingsTab(
                                 }
                                 onUpdateThresholds(LatencyThresholds(warningMs = nextWarn, criticalMs = ms))
                             },
-                            label = { Text("${ms}ms", fontSize = 12.sp) },
+                            label = { Text("${ms}ms", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NocColors.NeonRed.copy(alpha = 0.25f),
                                 selectedLabelColor = NocColors.NeonRed,
@@ -785,7 +807,7 @@ fun SettingsTab(
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selected,
-                                borderColor = NocColors.BorderSubtle,
+                                borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
                                 selectedBorderColor = NocColors.NeonRed
                             )
                         )
@@ -795,9 +817,9 @@ fun SettingsTab(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -820,12 +842,13 @@ fun SettingsTab(
                 ) {
                     OutlinedButton(
                         onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
                             clipboard.setText(AnnotatedString(json))
                             statusMessage = context.getString(R.string.settings_json_copied)
                         },
                         border = BorderStroke(1.dp, NocColors.NeonPurpleLight),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
@@ -839,9 +862,12 @@ fun SettingsTab(
                     }
 
                     Button(
-                        onClick = { importError = null; showImportDialog = true },
+                        onClick = {
+                            importError = null
+                            showImportDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
@@ -859,6 +885,7 @@ fun SettingsTab(
 
                 OutlinedButton(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
                         val shared = ReportExporter.shareJsonFile(
                             context = context,
@@ -870,7 +897,7 @@ fun SettingsTab(
                         }
                     },
                     border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.7f)),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
@@ -895,9 +922,9 @@ fun SettingsTab(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = cardBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -921,7 +948,8 @@ fun SettingsTab(
                     Text(
                         text = "${stringResource(R.string.app_version_label)}: $appVersion",
                         color = NocColors.TextSecondary,
-                        fontSize = 13.sp
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -929,101 +957,125 @@ fun SettingsTab(
     }
 
     if (showImportDialog) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var jsonInput by remember { mutableStateOf("") }
 
-        Dialog(onDismissRequest = {
-            importError = null
-            showImportDialog = false
-        }) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = NocColors.SurfaceDark,
-                border = BorderStroke(1.dp, NocColors.NeonPurple)
+        ModalBottomSheet(
+            onDismissRequest = {
+                importError = null
+                showImportDialog = false
+            },
+            sheetState = sheetState,
+            containerColor = NocColors.SurfaceDark,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(color = NocColors.BorderSubtle)
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = stringResource(R.string.import_nodes_title),
-                        color = NocColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.import_nodes_title),
+                    color = NocColors.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
+                OutlinedButton(
+                    onClick = {
+                        importError = null
+                        jsonFilePicker.launch(arrayOf("*/*"))
+                    },
+                    border = BorderStroke(1.dp, NocColors.NeonBlue),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        tint = NocColors.NeonBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_select_json_file),
+                        color = NocColors.NeonBlue,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.import_or_paste_label),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = jsonInput,
+                    onValueChange = {
+                        jsonInput = it
+                        importError = null
+                    },
+                    label = { Text(stringResource(R.string.import_json_hint)) },
+                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                    minLines = 4,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NocColors.NeonPurpleLight,
+                        unfocusedBorderColor = NocColors.BorderSubtle,
+                        focusedContainerColor = NocColors.BgDark.copy(alpha = 0.6f),
+                        unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.4f),
+                        focusedTextColor = NocColors.TextPrimary,
+                        unfocusedTextColor = NocColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (importError != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(importError!!, color = NocColors.NeonRed, fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
                         onClick = {
                             importError = null
-                            jsonFilePicker.launch(arrayOf("*/*"))
-                        },
-                        border = BorderStroke(1.dp, NocColors.NeonBlue),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            tint = NocColors.NeonBlue,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.action_select_json_file),
-                            color = NocColors.NeonBlue,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.import_or_paste_label),
-                        color = NocColors.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedTextField(
-                        value = jsonInput,
-                        onValueChange = {
-                            jsonInput = it
-                            importError = null
-                        },
-                        label = { Text(stringResource(R.string.import_json_hint)) },
-                        minLines = 4,
-                        maxLines = 6,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NocColors.NeonPurpleLight,
-                            unfocusedBorderColor = NocColors.BorderSubtle,
-                            focusedTextColor = NocColors.TextPrimary,
-                            unfocusedTextColor = NocColors.TextPrimary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (importError != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(importError!!, color = NocColors.NeonRed, fontSize = 12.sp)
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = {
-                            importError = null
                             showImportDialog = false
-                        }) {
-                            Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { applyImportedJson(jsonInput) },
-                            enabled = jsonInput.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NocColors.NeonPurple,
-                                disabledContainerColor = NocColors.SurfaceElevated
-                            )
-                        ) {
-                            Text(stringResource(R.string.action_import), color = Color.White)
-                        }
+                        },
+                        border = BorderStroke(1.dp, NocColors.BorderSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.action_cancel), color = NocColors.TextSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            applyImportedJson(jsonInput)
+                        },
+                        enabled = jsonInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NocColors.NeonPurple,
+                            disabledContainerColor = NocColors.SurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1.3f)
+                    ) {
+                        Text(stringResource(R.string.action_import), color = Color.White)
                     }
                 }
             }
@@ -1040,9 +1092,9 @@ fun EmptyStateCard(title: String, subtitle: String) {
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = NocColors.SurfaceDark,
-            border = BorderStroke(1.dp, NocColors.BorderSubtle),
+            border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.55f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(

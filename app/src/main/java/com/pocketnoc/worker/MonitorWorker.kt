@@ -155,7 +155,7 @@ class MonitorWorker(
         )
 
         val notification = Notification.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_pocket_noc)
             .setContentTitle(title)
             .setContentText(content)
             .setContentIntent(pendingIntent)

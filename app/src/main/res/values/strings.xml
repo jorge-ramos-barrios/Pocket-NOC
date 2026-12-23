@@ -143,4 +143,7 @@
     <string name="action_select_json_file">Select .json file</string>
     <string name="import_or_paste_label">Or paste JSON text below</string>
     <string name="import_file_read_error">Could not read the selected file</string>
+    <string name="chart_tap_hint">Tap or drag chart to inspect samples</string>
+    <string name="chart_sample_label">Sample @ %1$s</string>
+    <string name="chart_latest_label">Latest</string>
 </resources>
