@@ -15,7 +15,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.*
@@ -33,18 +35,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pocketnoc.R
+import com.pocketnoc.data.BackupImportResult
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.data.ReportExporter
+import com.pocketnoc.data.exportFullBackupJson
+import com.pocketnoc.data.importFullBackupJson
 import com.pocketnoc.data.loadLatencySamples
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.AppLanguage
 import com.pocketnoc.model.AppSettings
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.HealthSeverity
+import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.LatencyThresholds
 import com.pocketnoc.model.LocalNetworkInfo
+import com.pocketnoc.model.NetworkProfile
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.evaluateSeverity
-import com.pocketnoc.network.NetworkMonitor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,6 +68,7 @@ private data class HistoryDisplayItem(
 
 @Composable
 fun HistoryTab(
+    activeProfileName: String,
     endpoints: List<Endpoint>,
     netInfo: LocalNetworkInfo,
     storage: NocStorage,
@@ -68,9 +76,29 @@ fun HistoryTab(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var copiedNotice by remember { mutableStateOf(false) }
+    var actionNotice by remember { mutableStateOf<String?>(null) }
 
-    val allRecords = remember(endpoints) {
+    val samplesByEndpointId = remember(endpoints) {
+        val now = System.currentTimeMillis()
+        endpoints.associate { ep ->
+            val stored = storage.loadLatencySamples(context, ep.id)
+            val resolved = if (stored.isNotEmpty()) {
+                stored
+            } else {
+                ep.history.mapIndexed { idx, rec ->
+                    LatencySample(
+                        timestampEpochMs = now - ((ep.history.size - idx) * 1000L),
+                        latencyMs = rec.latencyMs,
+                        status = rec.status,
+                        httpCode = rec.httpCode
+                    )
+                }
+            }
+            ep.id to resolved
+        }
+    }
+
+    val allRecords = remember(endpoints, samplesByEndpointId) {
         val dateFmt = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
         val itemsList = mutableListOf<HistoryDisplayItem>()
         endpoints.forEach { ep ->
@@ -114,30 +142,32 @@ fun HistoryTab(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
+        Text(
+            text = stringResource(R.string.tab_history),
+            color = NocColors.TextPrimary,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = activeProfileName + " • " + stringResource(R.string.history_recent_records, allRecords.size),
+            color = NocColors.TextSecondary,
+            fontSize = 13.sp
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column {
-                Text(
-                    text = stringResource(R.string.tab_history),
-                    color = NocColors.TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = stringResource(R.string.history_recent_records, allRecords.size),
-                    color = NocColors.TextSecondary,
-                    fontSize = 13.sp
-                )
-            }
-
             Button(
                 onClick = {
-                    val report = NetworkMonitor.buildIncidentReport(context, endpoints, netInfo)
+                    val report = buildString {
+                        appendLine(ReportExporter.buildTextSummary(activeProfileName, endpoints, thresholds))
+                        appendLine(context.getString(R.string.report_local_net, netInfo.connectionType, netInfo.localIp))
+                    }.trim()
                     clipboard.setText(AnnotatedString(report))
-                    copiedNotice = true
+                    actionNotice = context.getString(R.string.report_copied_notice)
                 },
                 enabled = endpoints.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(
@@ -145,7 +175,8 @@ fun HistoryTab(
                     disabledContainerColor = NocColors.SurfaceElevated
                 ),
                 shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
@@ -155,14 +186,63 @@ fun HistoryTab(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (copiedNotice) stringResource(R.string.action_copied) else stringResource(R.string.action_report),
+                    text = stringResource(R.string.action_copy_report),
                     color = Color.White,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    if (allRecords.isEmpty()) {
+                        actionNotice = context.getString(R.string.csv_export_empty)
+                    } else {
+                        val csv = ReportExporter.buildCsvHistory(endpoints, samplesByEndpointId)
+                        val shared = ReportExporter.shareCsvFile(
+                            context = context,
+                            profileName = activeProfileName,
+                            csvContent = csv,
+                            chooserTitle = context.getString(R.string.share_csv_title)
+                        )
+                        if (!shared) {
+                            actionNotice = context.getString(R.string.csv_export_failed)
+                        }
+                    }
+                },
+                enabled = allRecords.isNotEmpty(),
+                border = BorderStroke(
+                    1.dp,
+                    if (allRecords.isNotEmpty()) NocColors.NeonBlue else NocColors.BorderSubtle
+                ),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.TableChart,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = if (allRecords.isNotEmpty()) NocColors.NeonBlue else NocColors.TextMuted
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.action_export_csv),
+                    color = if (allRecords.isNotEmpty()) NocColors.NeonBlue else NocColors.TextMuted,
+                    fontSize = 12.sp
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (actionNotice != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = actionNotice!!,
+                color = NocColors.NeonGreen,
+                fontSize = 12.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (allRecords.isEmpty()) {
             EmptyStateCard(
@@ -342,11 +422,13 @@ fun SettingsTab(
     settings: AppSettings,
     thresholds: LatencyThresholds,
     netInfo: LocalNetworkInfo,
-    endpoints: List<Endpoint>,
+    profiles: List<NetworkProfile>,
+    activeProfileId: String,
     storage: NocStorage,
     onUpdateSettings: (AppSettings) -> Unit,
     onUpdateThresholds: (LatencyThresholds) -> Unit,
-    onImportEndpoints: (List<Endpoint>) -> Unit
+    onImportEndpoints: (List<Endpoint>) -> Unit,
+    onRestoreFullBackup: (List<NetworkProfile>, String, LatencyThresholds?) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -675,6 +757,12 @@ fun SettingsTab(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.backup_subtitle),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -682,7 +770,7 @@ fun SettingsTab(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val json = storage.exportConfigJson(endpoints)
+                            val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
                             clipboard.setText(AnnotatedString(json))
                             statusMessage = context.getString(R.string.settings_json_copied)
                         },
@@ -715,6 +803,34 @@ fun SettingsTab(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.action_import), color = Color.White, fontSize = 13.sp)
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
+                        val shared = ReportExporter.shareJsonFile(
+                            context = context,
+                            jsonContent = json,
+                            chooserTitle = context.getString(R.string.share_json_title)
+                        )
+                        if (!shared) {
+                            statusMessage = context.getString(R.string.json_share_failed)
+                        }
+                    },
+                    border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = null,
+                        tint = NocColors.NeonBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_share_json), color = NocColors.NeonBlue, fontSize = 13.sp)
                 }
 
                 if (statusMessage != null) {
@@ -812,13 +928,25 @@ fun SettingsTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = {
-                                val parsed = storage.importConfigJson(jsonInput)
-                                if (parsed != null) {
-                                    onImportEndpoints(parsed)
-                                    statusMessage = context.getString(R.string.import_success_count, parsed.size)
-                                    showImportDialog = false
-                                } else {
-                                    errorText = context.getString(R.string.import_invalid_json)
+                                when (val result = storage.importFullBackupJson(jsonInput)) {
+                                    is BackupImportResult.FullProfiles -> {
+                                        onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds)
+                                        val totalNodes = result.profiles.sumOf { it.endpoints.size }
+                                        statusMessage = context.getString(
+                                            R.string.import_profiles_success,
+                                            result.profiles.size,
+                                            totalNodes
+                                        )
+                                        showImportDialog = false
+                                    }
+                                    is BackupImportResult.LegacyEndpoints -> {
+                                        onImportEndpoints(result.endpoints)
+                                        statusMessage = context.getString(R.string.import_success_count, result.endpoints.size)
+                                        showImportDialog = false
+                                    }
+                                    null -> {
+                                        errorText = context.getString(R.string.import_invalid_json)
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple)

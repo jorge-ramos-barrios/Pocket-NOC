@@ -394,6 +394,8 @@ fun PocketNocApp(storage: NocStorage) {
                     )
 
                     NavTab.HISTORY -> HistoryTab(
+                        activeProfileName = profiles.find { it.id == activeProfileId }?.name
+                            ?: stringResource(R.string.profile_default_home),
                         endpoints = endpoints,
                         netInfo = netInfo,
                         storage = storage,
@@ -412,7 +414,8 @@ fun PocketNocApp(storage: NocStorage) {
                         settings = settings,
                         thresholds = thresholds,
                         netInfo = netInfo,
-                        endpoints = endpoints,
+                        profiles = profiles,
+                        activeProfileId = activeProfileId,
                         storage = storage,
                         onUpdateSettings = { updated ->
                             settings = updated
@@ -432,6 +435,23 @@ fun PocketNocApp(storage: NocStorage) {
                         onImportEndpoints = { imported ->
                             val merged = endpoints + imported
                             persistEndpoints(merged)
+                        },
+                        onRestoreFullBackup = { restoredProfiles, restoredActiveId, restoredThresholds ->
+                            profiles = restoredProfiles
+                            val nextActive = restoredProfiles.find { it.id == restoredActiveId }
+                                ?: restoredProfiles.first()
+                            val hydrated = hydrateHistory(nextActive.endpoints)
+                            activeProfileId = nextActive.id
+                            endpoints = hydrated
+                            selectedGroup = ALL_GROUPS_KEY
+                            selectedStatusFilter = StatusFilter.ALL
+                            searchQuery = ""
+                            storage.saveEndpoints(hydrated)
+                            storage.saveProfiles(context, restoredProfiles, activeProfileId)
+                            if (restoredThresholds != null) {
+                                thresholds = restoredThresholds
+                                storage.saveLatencyThresholds(context, restoredThresholds)
+                            }
                         }
                     )
                 }

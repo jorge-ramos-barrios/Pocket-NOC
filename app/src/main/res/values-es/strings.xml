@@ -131,4 +131,13 @@
     <string name="threshold_warning_label">Advertencia (ámbar)</string>
     <string name="threshold_critical_label">Crítico (rojo)</string>
     <string name="templates_hint">Toca una plantilla para llenar los campos</string>
+    <string name="action_share_json">Compartir archivo JSON</string>
+    <string name="backup_subtitle">Incluye todos los perfiles de red, nodos y umbrales de latencia.</string>
+    <string name="csv_export_empty">Sin registros de historial para exportar</string>
+    <string name="csv_export_failed">No se pudo exportar el archivo CSV</string>
+    <string name="json_share_failed">No se pudo compartir el archivo JSON</string>
+    <string name="import_profiles_success">%1$d perfiles (\%2$d nodos) restaurados</string>
+    <string name="report_copied_notice">Reporte copiado al portapapeles</string>
+    <string name="share_csv_title">Compartir CSV de Pocket NOC</string>
+    <string name="share_json_title">Compartir respaldo de Pocket NOC</string>
 </resources>

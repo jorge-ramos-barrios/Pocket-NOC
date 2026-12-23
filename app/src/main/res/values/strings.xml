@@ -131,4 +131,13 @@
     <string name="threshold_warning_label">Warning (amber)</string>
     <string name="threshold_critical_label">Critical (red)</string>
     <string name="templates_hint">Tap a template to prefill fields</string>
+    <string name="action_share_json">Share JSON file</string>
+    <string name="backup_subtitle">Includes all network profiles, nodes, and latency thresholds.</string>
+    <string name="csv_export_empty">No history records to export</string>
+    <string name="csv_export_failed">Could not export CSV file</string>
+    <string name="json_share_failed">Could not share JSON file</string>
+    <string name="import_profiles_success">%1$d profiles (\%2$d nodes) restored</string>
+    <string name="report_copied_notice">Report copied to clipboard</string>
+    <string name="share_csv_title">Share Pocket NOC CSV</string>
+    <string name="share_json_title">Share Pocket NOC Backup</string>
 </resources>
