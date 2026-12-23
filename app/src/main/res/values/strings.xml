@@ -159,4 +159,63 @@
     <string name="detail_notes_title">Notes</string>
     <string name="detail_paused_banner">Maintenance mode active: automatic checks and alerts are paused.</string>
     <string name="detail_summary_notes">Notes: %1$s</string>
+    <string name="tab_tools">Tools</string>
+    <string name="tools_subtitle">Network diagnostics and utilities</string>
+    <string name="tool_lan">LAN</string>
+    <string name="tool_ports">Ports</string>
+    <string name="tool_ssl">SSL &amp; IP</string>
+    <string name="tool_wol">WoL</string>
+
+    <string name="lan_title">Local Network Scanner</string>
+    <string name="lan_subnet_label">Subnet prefix (e.g., 192.168.1)</string>
+    <string name="lan_scan_action">Scan /24</string>
+    <string name="lan_stop_action">Stop</string>
+    <string name="lan_progress">Scanning %1$d / \%2$d hosts</string>
+    <string name="lan_found_count">%1$d active hosts found</string>
+    <string name="lan_empty_hint">Run a scan to discover devices on your local network.</string>
+    <string name="lan_invalid_subnet">Enter a valid 3-octet prefix (e.g., 192.168.1)</string>
+    <string name="tool_add_monitor">+ Monitor</string>
+    <string name="tool_added_notice">%1$s added to Monitor</string>
+
+    <string name="ports_title">Common Port Scanner</string>
+    <string name="ports_host_label">Target IP or domain</string>
+    <string name="ports_list_label">Ports (comma separated)</string>
+    <string name="ports_scan_action">Scan ports</string>
+    <string name="ports_scanning">Scanning...</string>
+    <string name="ports_open_label">OPEN</string>
+    <string name="ports_closed_label">CLOSED</string>
+    <string name="ports_summary">%1$d open / \%2$d scanned</string>
+    <string name="ports_invalid_input">Enter a valid host and at least one port (1-65535)</string>
+
+    <string name="public_ip_title">IP Address Info</string>
+    <string name="public_ip_label">Public IP</string>
+    <string name="public_ip_local_label">Local IP</string>
+    <string name="public_ip_loading">Fetching...</string>
+    <string name="public_ip_error">Unavailable</string>
+
+    <string name="ssl_title">SSL Certificate Inspector</string>
+    <string name="ssl_host_label">Domain (e.g., example.com or host:443)</string>
+    <string name="ssl_check_action">Inspect SSL</string>
+    <string name="ssl_checking">Checking...</string>
+    <string name="ssl_subject_label">Subject</string>
+    <string name="ssl_issuer_label">Issuer</string>
+    <string name="ssl_valid_from_label">Valid from</string>
+    <string name="ssl_valid_until_label">Expires</string>
+    <string name="ssl_protocol_label">Protocol</string>
+    <string name="ssl_days_remaining">%1$d days remaining</string>
+    <string name="ssl_expired">Certificate expired</string>
+    <string name="ssl_error">Could not retrieve SSL certificate</string>
+
+    <string name="wol_title">Wake-on-LAN</string>
+    <string name="wol_subtitle">Send a UDP Magic Packet to wake a PC or server on your LAN.</string>
+    <string name="wol_name_label">Device name (optional)</string>
+    <string name="wol_mac_label">MAC address (AA:BB:CC:DD:EE:FF)</string>
+    <string name="wol_broadcast_label">Broadcast IP</string>
+    <string name="wol_port_label">UDP Port</string>
+    <string name="wol_send_action">Wake now</string>
+    <string name="wol_save_action">Save</string>
+    <string name="wol_saved_title">Saved devices</string>
+    <string name="wol_sent_success">Magic Packet sent to %1$s</string>
+    <string name="wol_invalid_mac">Invalid MAC address format</string>
+    <string name="wol_send_error">Could not send Magic Packet</string>
 </resources>

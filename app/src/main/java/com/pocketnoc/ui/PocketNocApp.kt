@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
@@ -90,6 +91,7 @@ import java.util.UUID
 
 private enum class NavTab(val labelRes: Int, val icon: ImageVector) {
     MONITOR(R.string.tab_monitor, Icons.Outlined.ShowChart),
+    TOOLS(R.string.tab_tools, Icons.Outlined.Build),
     HISTORY(R.string.tab_history, Icons.Outlined.History),
     ALERTS(R.string.tab_alerts, Icons.Outlined.Notifications),
     SETTINGS(R.string.tab_settings, Icons.Outlined.Settings)
@@ -370,17 +372,18 @@ fun PocketNocApp(storage: NocStorage) {
                             val selected = currentTab == tab
                             Column(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         currentTab = tab
-                                        if (tab == NavTab.SETTINGS) {
+                                        if (tab == NavTab.SETTINGS || tab == NavTab.TOOLS) {
                                             netInfo = safeNetInfo()
                                         }
                                         if (tab == NavTab.MONITOR) {
                                             thresholds = storage.loadLatencyThresholds(context)
                                         }
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                                    .padding(horizontal = 2.dp, vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
@@ -393,7 +396,9 @@ fun PocketNocApp(storage: NocStorage) {
                                 Text(
                                     text = stringResource(tab.labelRes),
                                     color = if (selected) NocColors.NeonPurpleLight else NocColors.TextMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
@@ -438,6 +443,22 @@ fun PocketNocApp(storage: NocStorage) {
                         onSearchQueryChange = { searchQuery = it },
                         onVerifyAll = { runAllChecks() },
                         onEndpointClick = { selectedEndpointId = it.id }
+                    )
+
+                    NavTab.TOOLS -> ToolsTab(
+                        netInfo = netInfo,
+                        storage = storage,
+                        onAddEndpointFromTool = { name, host, port, group, checkType ->
+                            val newEndpoint = Endpoint(
+                                id = UUID.randomUUID().toString(),
+                                name = name,
+                                host = host,
+                                port = port,
+                                group = group,
+                                checkType = checkType
+                            )
+                            persistEndpoints(endpoints + newEndpoint)
+                        }
                     )
 
                     NavTab.HISTORY -> HistoryTab(
