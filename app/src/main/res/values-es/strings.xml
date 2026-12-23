@@ -269,4 +269,21 @@
     <string name="notif_bg_channel_name">Alertas Pocket NOC</string>
     <string name="notif_bg_down_title">Nodo caído: %1$s</string>
     <string name="notif_bg_recovered_title">Nodo recuperado: %1$s</string>
+    <string name="settings_webhook_title">Webhooks</string>
+    <string name="settings_webhook_subtitle">Envía avisos de caída y recuperación a Discord, Slack, Telegram o JSON</string>
+    <string name="settings_webhook_provider">Proveedor</string>
+    <string name="settings_webhook_url_label">URL del Webhook</string>
+    <string name="settings_webhook_url_hint">https://discord.com/api/webhooks/...</string>
+    <string name="settings_webhook_tg_token_label">Token de Bot de Telegram</string>
+    <string name="settings_webhook_tg_token_hint">123456:ABC-DEF...</string>
+    <string name="settings_webhook_tg_chat_label">Chat ID de Telegram</string>
+    <string name="settings_webhook_tg_chat_hint">-1001234567890</string>
+    <string name="settings_webhook_test_action">Probar webhook</string>
+    <string name="settings_webhook_testing">Enviando...</string>
+    <string name="settings_webhook_test_ok">Webhook entregado (HTTP %1$d)</string>
+    <string name="settings_webhook_test_fail">Error al enviar (%1$s)</string>
+    <string name="settings_webhook_missing_url">Ingresa primero una URL o token válido</string>
+    <string name="settings_webhook_missing_chat">Ingresa un Chat ID de Telegram</string>
+    <string name="webhook_test_title">Alerta de prueba Pocket NOC</string>
+    <string name="webhook_test_body">La integración de webhook está activa y lista para reportar eventos de nodos.</string>
 </resources>

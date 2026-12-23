@@ -18,6 +18,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -59,8 +61,11 @@ import com.pocketnoc.model.LatencyThresholds
 import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.model.NetworkProfile
 import com.pocketnoc.model.ServiceStatus
+import com.pocketnoc.model.WebhookProvider
 import com.pocketnoc.model.evaluateSeverity
+import com.pocketnoc.network.WebhookNotifier
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.Locale
 
@@ -455,7 +460,10 @@ fun SettingsTab(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var selectedLanguage by remember { mutableStateOf(getSavedAppLanguage(context)) }
+    var isTestingWebhook by remember { mutableStateOf(false) }
+    var webhookFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -933,6 +941,230 @@ fun SettingsTab(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = NocColors.NeonPurple
                             )
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = NocColors.SurfaceDark,
+            border = cardBorder,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null,
+                            tint = NocColors.NeonBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_webhook_title),
+                                color = NocColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_webhook_subtitle),
+                                color = NocColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settings.webhookEnabled,
+                        onCheckedChange = { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            webhookFeedback = null
+                            onUpdateSettings(settings.copy(webhookEnabled = enabled))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NocColors.NeonPurple
+                        )
+                    )
+                }
+
+                if (settings.webhookEnabled) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.settings_webhook_provider),
+                        color = NocColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(WebhookProvider.entries) { provider ->
+                            val selected = settings.webhookProvider == provider
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    webhookFeedback = null
+                                    onUpdateSettings(settings.copy(webhookProvider = provider))
+                                },
+                                label = { Text(provider.label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = NocColors.NeonPurple,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = NocColors.SurfaceElevated,
+                                    labelColor = NocColors.TextSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val isTelegram = settings.webhookProvider == WebhookProvider.TELEGRAM
+                    OutlinedTextField(
+                        value = settings.webhookUrl,
+                        onValueChange = {
+                            webhookFeedback = null
+                            onUpdateSettings(settings.copy(webhookUrl = it))
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (isTelegram) R.string.settings_webhook_tg_token_label
+                                    else R.string.settings_webhook_url_label
+                                )
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(
+                                    if (isTelegram) R.string.settings_webhook_tg_token_hint
+                                    else R.string.settings_webhook_url_hint
+                                ),
+                                color = NocColors.TextMuted,
+                                fontSize = 12.sp
+                            )
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NocColors.NeonPurpleLight,
+                            unfocusedBorderColor = NocColors.BorderSubtle,
+                            focusedContainerColor = NocColors.BgDark.copy(alpha = 0.6f),
+                            unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.4f),
+                            focusedTextColor = NocColors.TextPrimary,
+                            unfocusedTextColor = NocColors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (isTelegram) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = settings.webhookChatId,
+                            onValueChange = {
+                                webhookFeedback = null
+                                onUpdateSettings(settings.copy(webhookChatId = it))
+                            },
+                            label = { Text(stringResource(R.string.settings_webhook_tg_chat_label)) },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.settings_webhook_tg_chat_hint),
+                                    color = NocColors.TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = NocColors.NeonPurpleLight,
+                                unfocusedBorderColor = NocColors.BorderSubtle,
+                                focusedContainerColor = NocColors.BgDark.copy(alpha = 0.6f),
+                                unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.4f),
+                                focusedTextColor = NocColors.TextPrimary,
+                                unfocusedTextColor = NocColors.TextPrimary
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (settings.webhookUrl.isBlank()) {
+                                webhookFeedback = context.getString(R.string.settings_webhook_missing_url) to false
+                                return@OutlinedButton
+                            }
+                            if (isTelegram && settings.webhookChatId.isBlank()) {
+                                webhookFeedback = context.getString(R.string.settings_webhook_missing_chat) to false
+                                return@OutlinedButton
+                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            isTestingWebhook = true
+                            webhookFeedback = null
+                            val snapshotSettings = settings
+                            scope.launch {
+                                val res = WebhookNotifier.sendTest(
+                                    settings = snapshotSettings,
+                                    title = context.getString(R.string.webhook_test_title),
+                                    body = context.getString(R.string.webhook_test_body)
+                                )
+                                webhookFeedback = if (res.success) {
+                                    context.getString(R.string.settings_webhook_test_ok, res.statusCode ?: 200) to true
+                                } else {
+                                    context.getString(R.string.settings_webhook_test_fail, res.error ?: "Error") to false
+                                }
+                                isTestingWebhook = false
+                            }
+                        },
+                        enabled = !isTestingWebhook,
+                        border = BorderStroke(1.dp, NocColors.NeonBlue.copy(alpha = 0.72f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isTestingWebhook) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                color = NocColors.NeonBlue,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Bolt,
+                                contentDescription = null,
+                                tint = NocColors.NeonBlue,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (isTestingWebhook) R.string.settings_webhook_testing
+                                else R.string.settings_webhook_test_action
+                            ),
+                            color = NocColors.NeonBlue,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (webhookFeedback != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = webhookFeedback!!.first,
+                            color = if (webhookFeedback!!.second) NocColors.NeonMint else NocColors.NeonRed,
+                            fontSize = 12.sp
                         )
                     }
                 }

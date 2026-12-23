@@ -27,6 +27,7 @@ import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.isWithinQuietHours
 import com.pocketnoc.network.NetworkMonitor
+import com.pocketnoc.network.WebhookNotifier
 import com.pocketnoc.ui.wrapLanguageContext
 import com.pocketnoc.widget.PocketNocWidgetProvider
 import kotlinx.coroutines.async
@@ -106,17 +107,18 @@ class MonitorWorker(
                     else ->
                         localizedCtx.getString(R.string.alert_down_timeout)
                 }
-                alerts.add(
-                    0,
-                    AlertEvent(
-                        id = UUID.randomUUID().toString(),
-                        endpointName = updated.name,
-                        hostInfo = "${updated.host}:${updated.port}",
-                        message = msg,
-                        timestamp = now,
-                        isDown = true
-                    )
+                val alertEvent = AlertEvent(
+                    id = UUID.randomUUID().toString(),
+                    endpointName = updated.name,
+                    hostInfo = "${updated.host}:${updated.port}",
+                    message = msg,
+                    timestamp = now,
+                    isDown = true
                 )
+                alerts.add(0, alertEvent)
+                if (settings.webhookEnabled) {
+                    WebhookNotifier.sendAlert(settings, alertEvent)
+                }
                 if (allowNotification) {
                     sendNotification(
                         localizedCtx = localizedCtx,
@@ -127,17 +129,18 @@ class MonitorWorker(
                 }
             } else if (prev.status == ServiceStatus.DOWN && updated.status == ServiceStatus.UP) {
                 val msg = localizedCtx.getString(R.string.alert_recovered, updated.latencyMs ?: 0L)
-                alerts.add(
-                    0,
-                    AlertEvent(
-                        id = UUID.randomUUID().toString(),
-                        endpointName = updated.name,
-                        hostInfo = "${updated.host}:${updated.port}",
-                        message = msg,
-                        timestamp = now,
-                        isDown = false
-                    )
+                val alertEvent = AlertEvent(
+                    id = UUID.randomUUID().toString(),
+                    endpointName = updated.name,
+                    hostInfo = "${updated.host}:${updated.port}",
+                    message = msg,
+                    timestamp = now,
+                    isDown = false
                 )
+                alerts.add(0, alertEvent)
+                if (settings.webhookEnabled) {
+                    WebhookNotifier.sendAlert(settings, alertEvent)
+                }
                 if (allowNotification) {
                     sendNotification(
                         localizedCtx = localizedCtx,

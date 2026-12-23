@@ -7,6 +7,7 @@ import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.ServiceStatus
+import com.pocketnoc.model.WebhookProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -156,6 +157,10 @@ class NocStorage(context: Context) {
             put("quietStartHour", settings.quietStartHour)
             put("quietEndHour", settings.quietEndHour)
             put("quietAllowPinned", settings.quietAllowPinned)
+            put("webhookEnabled", settings.webhookEnabled)
+            put("webhookProvider", settings.webhookProvider.name)
+            put("webhookUrl", settings.webhookUrl)
+            put("webhookChatId", settings.webhookChatId)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -174,7 +179,13 @@ class NocStorage(context: Context) {
                 quietHoursEnabled = obj.optBoolean("quietHoursEnabled", false),
                 quietStartHour = obj.optInt("quietStartHour", 22).coerceIn(0, 23),
                 quietEndHour = obj.optInt("quietEndHour", 7).coerceIn(0, 23),
-                quietAllowPinned = obj.optBoolean("quietAllowPinned", true)
+                quietAllowPinned = obj.optBoolean("quietAllowPinned", true),
+                webhookEnabled = obj.optBoolean("webhookEnabled", false),
+                webhookProvider = runCatching {
+                    WebhookProvider.valueOf(obj.optString("webhookProvider", "DISCORD"))
+                }.getOrDefault(WebhookProvider.DISCORD),
+                webhookUrl = obj.optString("webhookUrl", ""),
+                webhookChatId = obj.optString("webhookChatId", "")
             )
         }.getOrDefault(AppSettings())
     }

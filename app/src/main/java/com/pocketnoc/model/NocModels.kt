@@ -54,7 +54,11 @@ data class AppSettings(
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 22,
     val quietEndHour: Int = 7,
-    val quietAllowPinned: Boolean = true
+    val quietAllowPinned: Boolean = true,
+    val webhookEnabled: Boolean = false,
+    val webhookProvider: WebhookProvider = WebhookProvider.DISCORD,
+    val webhookUrl: String = "",
+    val webhookChatId: String = ""
 )
 
 data class LocalNetworkInfo(
@@ -75,4 +79,11 @@ fun isWithinQuietHours(
     } else {
         currentHour >= start || currentHour < end
     }
+}
+
+enum class WebhookProvider(val label: String) {
+    DISCORD("Discord"),
+    SLACK("Slack"),
+    TELEGRAM("Telegram"),
+    GENERIC("JSON")
 }

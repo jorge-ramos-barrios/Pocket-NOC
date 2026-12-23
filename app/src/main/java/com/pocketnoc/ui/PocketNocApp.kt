@@ -86,6 +86,7 @@ import com.pocketnoc.model.NetworkProfile
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.network.NetworkMonitor
+import com.pocketnoc.network.WebhookNotifier
 import com.pocketnoc.widget.PocketNocWidgetProvider
 import com.pocketnoc.worker.MonitorWorker
 import kotlinx.coroutines.Dispatchers
@@ -213,7 +214,7 @@ fun PocketNocApp(storage: NocStorage) {
 
     fun recordTransitionAlert(previous: Endpoint, updated: Endpoint, currentAlerts: MutableList<AlertEvent>) {
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
-        if (previous.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
+        val createdEvent = if (previous.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
             val msg = when {
                 updated.keywordMatched == false && updated.expectedKeyword.isNotBlank() ->
                     context.getString(R.string.alert_down_keyword, updated.expectedKeyword)
@@ -222,29 +223,35 @@ fun PocketNocApp(storage: NocStorage) {
                 else ->
                     context.getString(R.string.alert_down_timeout)
             }
-            currentAlerts.add(
-                0,
-                AlertEvent(
-                    id = UUID.randomUUID().toString(),
-                    endpointName = updated.name,
-                    hostInfo = "${updated.host}:${updated.port}",
-                    message = msg,
-                    timestamp = now,
-                    isDown = true
-                )
+            AlertEvent(
+                id = UUID.randomUUID().toString(),
+                endpointName = updated.name,
+                hostInfo = "${updated.host}:${updated.port}",
+                message = msg,
+                timestamp = now,
+                isDown = true
             )
         } else if (previous.status == ServiceStatus.DOWN && updated.status == ServiceStatus.UP) {
-            currentAlerts.add(
-                0,
-                AlertEvent(
-                    id = UUID.randomUUID().toString(),
-                    endpointName = updated.name,
-                    hostInfo = "${updated.host}:${updated.port}",
-                    message = context.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
-                    timestamp = now,
-                    isDown = false
-                )
+            AlertEvent(
+                id = UUID.randomUUID().toString(),
+                endpointName = updated.name,
+                hostInfo = "${updated.host}:${updated.port}",
+                message = context.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
+                timestamp = now,
+                isDown = false
             )
+        } else {
+            null
+        }
+
+        if (createdEvent != null) {
+            currentAlerts.add(0, createdEvent)
+            val currentSettings = settings
+            if (currentSettings.webhookEnabled) {
+                scope.launch(Dispatchers.IO) {
+                    WebhookNotifier.sendAlert(currentSettings, createdEvent)
+                }
+            }
         }
     }
 

@@ -269,4 +269,21 @@
     <string name="notif_bg_channel_name">Pocket NOC Alerts</string>
     <string name="notif_bg_down_title">Node Down: %1$s</string>
     <string name="notif_bg_recovered_title">Node Recovered: %1$s</string>
+    <string name="settings_webhook_title">Webhooks</string>
+    <string name="settings_webhook_subtitle">Send outage and recovery alerts to Discord, Slack, Telegram, or custom JSON</string>
+    <string name="settings_webhook_provider">Provider</string>
+    <string name="settings_webhook_url_label">Webhook URL</string>
+    <string name="settings_webhook_url_hint">https://discord.com/api/webhooks/...</string>
+    <string name="settings_webhook_tg_token_label">Telegram Bot Token</string>
+    <string name="settings_webhook_tg_token_hint">123456:ABC-DEF...</string>
+    <string name="settings_webhook_tg_chat_label">Telegram Chat ID</string>
+    <string name="settings_webhook_tg_chat_hint">-1001234567890</string>
+    <string name="settings_webhook_test_action">Test webhook</string>
+    <string name="settings_webhook_testing">Sending...</string>
+    <string name="settings_webhook_test_ok">Webhook delivered (HTTP %1$d)</string>
+    <string name="settings_webhook_test_fail">Delivery failed (%1$s)</string>
+    <string name="settings_webhook_missing_url">Enter a valid URL or token first</string>
+    <string name="settings_webhook_missing_chat">Enter a Telegram Chat ID</string>
+    <string name="webhook_test_title">Pocket NOC Test Alert</string>
+    <string name="webhook_test_body">Webhook integration is active and ready to report node transitions.</string>
 </resources>
