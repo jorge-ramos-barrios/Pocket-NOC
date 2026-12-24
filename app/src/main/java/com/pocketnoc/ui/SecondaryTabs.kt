@@ -296,6 +296,15 @@ fun HistoryTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
+        item(key = "sla_export_section") {
+            SlaExportSection(
+                activeProfileName = activeProfileName,
+                endpoints = endpoints,
+                storage = storage,
+                alerts = alerts
+            )
+        }
+
                 items(allRecords) { rec ->
                     val isUp = rec.status == ServiceStatus.UP
                     val severity = evaluateSeverity(rec.status, rec.latencyMs, thresholds)

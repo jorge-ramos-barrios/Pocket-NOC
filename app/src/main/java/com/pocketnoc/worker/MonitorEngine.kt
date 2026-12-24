@@ -25,6 +25,7 @@ import com.pocketnoc.network.ConnectivityGuard
 import com.pocketnoc.network.ConnectivityOutageStore
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.network.WebhookQueue
+import com.pocketnoc.ui.MaintenanceWindowStore
 import com.pocketnoc.ui.wrapLanguageContext
 import com.pocketnoc.widget.PocketNocWidgetProvider
 import kotlinx.coroutines.async
@@ -59,11 +60,32 @@ object MonitorEngine {
         val storage = NocStorage(appCtx)
         val settings = storage.loadSettings()
         val thresholds = storage.loadLatencyThresholds(appCtx)
-        val profiles = storage.ensureDefaultProfiles(
+        val rawProfiles = storage.ensureDefaultProfiles(
             context = appCtx,
             defaultHomeName = ctx.getString(R.string.profile_default_home),
             defaultTestsName = ctx.getString(R.string.profile_default_tests)
         )
+        val resumeNowMs = System.currentTimeMillis()
+        var resumedAny = false
+        val profiles = rawProfiles.map { profile ->
+            val updatedEps = profile.endpoints.map { ep ->
+                if (ep.isPaused && MaintenanceWindowStore.isExpired(appCtx, ep.id, resumeNowMs)) {
+                    MaintenanceWindowStore.clear(appCtx, ep.id)
+                    resumedAny = true
+                    ep.copy(isPaused = false)
+                } else {
+                    ep
+                }
+            }
+            profile.copy(endpoints = updatedEps)
+        }
+        if (resumedAny) {
+            val curActiveId = storage.getActiveProfileId(appCtx)
+            storage.saveProfiles(appCtx, profiles, curActiveId)
+            profiles.firstOrNull { it.id == curActiveId }?.let {
+                storage.saveEndpoints(it.endpoints)
+            }
+        }
 
         val activeNodeIds = profiles
             .flatMap { it.endpoints }

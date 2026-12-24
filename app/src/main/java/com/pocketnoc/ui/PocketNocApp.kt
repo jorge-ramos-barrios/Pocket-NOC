@@ -203,6 +203,7 @@ fun PocketNocApp(storage: NocStorage) {
 
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
     var showSettingsDrawer by remember { mutableStateOf(false) }
+    var pauseTargetEndpoint by remember { mutableStateOf<Endpoint?>(null) }
     var settingsHintDismissed by remember { mutableStateOf(UiHintStore.isSettingsHintDismissed(context)) }
     var profiles by remember { mutableStateOf(initialProfiles) }
     var activeProfileId by remember { mutableStateOf(initialActiveProfileId) }
@@ -494,7 +495,42 @@ fun PocketNocApp(storage: NocStorage) {
         }
     }
 
-    LaunchedEffect(
+        LaunchedEffect(isAppInForeground, profiles, activeProfileId) {
+        if (!isAppInForeground) return@LaunchedEffect
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            val hasExpired = profiles.any { prof ->
+                prof.endpoints.any { ep -> ep.isPaused && MaintenanceWindowStore.isExpired(context, ep.id, nowMs) }
+            }
+            if (hasExpired) {
+                val updatedProfiles = profiles.map { prof ->
+                    prof.copy(
+                        endpoints = prof.endpoints.map { ep ->
+                            if (ep.isPaused && MaintenanceWindowStore.isExpired(context, ep.id, nowMs)) {
+                                MaintenanceWindowStore.clear(context, ep.id)
+                                ep.copy(isPaused = false)
+                            } else {
+                                ep
+                            }
+                        }
+                    )
+                }
+                profiles = updatedProfiles
+                val activeUpdated = updatedProfiles.find { it.id == activeProfileId }?.endpoints
+                if (activeUpdated != null) {
+                    endpoints = activeUpdated
+                }
+                scope.launch(Dispatchers.IO) {
+                    storage.saveProfiles(context, updatedProfiles, activeProfileId)
+                    activeUpdated?.let { storage.saveEndpoints(it) }
+                    PocketNocWidgetProvider.updateAllWidgets(context)
+                }
+            }
+            delay(15_000L)
+        }
+    }
+
+LaunchedEffect(
         settings.continuousMonitoringEnabled,
         settings.continuousIntervalSeconds,
         isAppInForeground,
@@ -633,17 +669,19 @@ fun PocketNocApp(storage: NocStorage) {
                         onEndpointClick = { selectedEndpointId = it.id },
                         onQuickCheck = { runSingleCheck(it.id) },
                         onQuickTogglePause = { ep ->
-                            val nextPaused = !ep.isPaused
-                            if (nextPaused) {
-                                Notifier.cancelNodeNotifications(context, ep.id)
+                            if (!ep.isPaused) {
+                                pauseTargetEndpoint = ep
+                            } else {
+                                MaintenanceWindowStore.clear(context, ep.id)
+                                persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPaused = false) else it })
                             }
-                            persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPaused = nextPaused) else it })
                         },
                         onQuickTogglePin = { ep ->
                             persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPinned = !it.isPinned) else it })
                         },
                         onTogglePauseAll = {
                             val shouldResume = endpoints.all { it.isPaused }
+                            MaintenanceWindowStore.clearMany(context, endpoints.map { it.id })
                             if (!shouldResume) {
                                 Notifier.cancelNodesNotifications(context, endpoints.map { it.id })
                             }
@@ -695,6 +733,23 @@ fun PocketNocApp(storage: NocStorage) {
                     )
                 }
             }
+        }
+
+        pauseTargetEndpoint?.let { target ->
+            MaintenancePauseDialog(
+                endpointName = target.name,
+                onDismiss = { pauseTargetEndpoint = null },
+                onConfirm = { resumeAtMs ->
+                    Notifier.cancelNodeNotifications(context, target.id)
+                    if (resumeAtMs != null) {
+                        MaintenanceWindowStore.setResumeAt(context, target.id, resumeAtMs)
+                    } else {
+                        MaintenanceWindowStore.clear(context, target.id)
+                    }
+                    persistEndpoints(endpoints.map { if (it.id == target.id) it.copy(isPaused = true) else it })
+                    pauseTargetEndpoint = null
+                }
+            )
         }
 
         if (showAddDialog) {
@@ -902,14 +957,15 @@ fun PocketNocApp(storage: NocStorage) {
                     editingEndpointId = activeDetail.id
                 },
                 onTogglePause = {
-                    val nextPaused = !activeDetail.isPaused
-                    if (nextPaused) {
-                        Notifier.cancelNodeNotifications(context, activeDetail.id)
+                    if (!activeDetail.isPaused) {
+                        pauseTargetEndpoint = activeDetail
+                    } else {
+                        MaintenanceWindowStore.clear(context, activeDetail.id)
+                        val toggled = endpoints.map { ep ->
+                            if (ep.id == activeDetail.id) ep.copy(isPaused = false) else ep
+                        }
+                        persistEndpoints(toggled)
                     }
-                    val toggled = endpoints.map { ep ->
-                        if (ep.id == activeDetail.id) ep.copy(isPaused = nextPaused) else ep
-                    }
-                    persistEndpoints(toggled)
                 },
                 onTogglePin = {
                     val toggled = endpoints.map { ep ->
@@ -1962,7 +2018,7 @@ private fun EndpointCard(
     }
 
     val metricPrimary = when {
-        endpoint.isPaused -> stringResource(R.string.status_paused)
+        endpoint.isPaused -> MaintenanceWindowStore.formatPausedLabel(LocalContext.current, endpoint.id)
         endpoint.status == ServiceStatus.UP -> {
             val ms = "${endpoint.latencyMs ?: 0}ms"
             if (uptimeLabel != null) ms + " | " + uptimeLabel else ms
@@ -2327,7 +2383,7 @@ private fun CompactEndpointRow(
         else -> NocColors.TextSecondary
     }
     val metricText = when {
-        endpoint.isPaused -> stringResource(R.string.status_paused)
+        endpoint.isPaused -> MaintenanceWindowStore.formatPausedLabel(LocalContext.current, endpoint.id)
         endpoint.status == ServiceStatus.DOWN -> stringResource(R.string.status_down)
         endpoint.status == ServiceStatus.CHECKING -> "..."
         else -> endpoint.latencyMs?.let { "${it} ms" } ?: "--"

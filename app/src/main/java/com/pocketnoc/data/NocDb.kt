@@ -38,6 +38,9 @@ interface SampleDao {
     @Query("SELECT * FROM samples WHERE endpointId = :id ORDER BY ts DESC LIMIT :limit")
     suspend fun recent(id: String, limit: Int): List<SampleEntity>
 
+    @Query("SELECT * FROM samples WHERE endpointId = :id AND ts >= :since ORDER BY ts ASC")
+    suspend fun rangeForEndpoint(id: String, since: Long): List<SampleEntity>
+
     @Query("DELETE FROM samples WHERE ts < :limit")
     suspend fun purge(limit: Long)
 }
