@@ -70,13 +70,13 @@ object Notifier {
                 nm.createNotificationChannel(channel)
             }
 
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val openPending = PendingIntent.getActivity(context, id, openIntent, flags)
+            val openPending = PendingIntent.getActivity(context, id, openIntent, pendingFlags)
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_pocket_noc)
@@ -95,7 +95,7 @@ object Notifier {
                     context,
                     id xor 0x5A5A,
                     ackIntent,
-                    flags
+                    pendingFlags
                 )
                 builder.addAction(
                     0,
