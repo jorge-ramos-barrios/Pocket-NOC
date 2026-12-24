@@ -307,7 +307,7 @@ fun PocketNocApp(storage: NocStorage) {
         }
 
         try {
-            val ((refreshedNet, refreshedThresholds), (refreshedProfiles, refreshedAlerts)) = withContext(Dispatchers.IO) {
+            val (envPair, dataPair) = withContext(Dispatchers.IO) {
                 MonitorEngine.runOnce(context)
                 val nInfo = safeNetInfo()
                 val th = storage.loadLatencyThresholds(context)
@@ -321,6 +321,9 @@ fun PocketNocApp(storage: NocStorage) {
                 val loadedAlerts = storage.loadAlerts()
                 (nInfo to th) to (loadedProfiles to loadedAlerts)
             }
+
+            val (refreshedNet, refreshedThresholds) = envPair
+            val (refreshedProfiles, refreshedAlerts) = dataPair
 
             netInfo = refreshedNet
             thresholds = refreshedThresholds
