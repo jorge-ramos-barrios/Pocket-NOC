@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.HealthSeverity
 import com.pocketnoc.model.LatencySample
@@ -30,18 +31,27 @@ object ReportExporter {
     fun buildTextSummary(
         profileName: String,
         endpoints: List<Endpoint>,
-        thresholds: LatencyThresholds = LatencyThresholds()
+        thresholds: LatencyThresholds = LatencyThresholds(),
+        alerts: List<AlertEvent> = emptyList()
     ): String {
         val activeNodes = endpoints.filterNot { it.isPaused }
         val pausedCount = endpoints.count { it.isPaused }
         val okCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.OK }
         val warnCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.WARNING }
         val critCount = activeNodes.count { evaluateSeverity(it.status, it.latencyMs, thresholds) == HealthSeverity.CRITICAL }
+        val ops = OpsMetricsCalculator.compute(endpoints, alerts)
 
         return buildString {
             appendLine("Pocket NOC Report - " + profileName)
             appendLine("Generated: " + formatTs(System.currentTimeMillis()))
             appendLine("Summary: OK=" + okCount + " / WARN=" + warnCount + " / CRIT=" + critCount + " / PAUSED=" + pausedCount + " / TOTAL=" + endpoints.size)
+            appendLine(
+                "Ops Metrics: Availability=" + ops.formattedAvailability +
+                    " | Avg Latency=" + ops.formattedAvgLatency +
+                    " | Incidents=" + ops.totalIncidents +
+                    " (Resolved=" + ops.resolvedIncidents + ")" +
+                    " | MTTR=" + ops.formattedMttr
+            )
             appendLine("----------------------------------------")
             endpoints.forEach { ep ->
                 if (ep.isPaused) {
@@ -106,6 +116,15 @@ object ReportExporter {
     ): Boolean {
         val fileName = "pocket_noc_backup_" + formatFileStamp() + ".json"
         return shareExportFile(context, fileName, jsonContent, "application/json", chooserTitle)
+    }
+
+    fun shareEncryptedJsonFile(
+        context: Context,
+        encryptedJsonContent: String,
+        chooserTitle: String
+    ): Boolean {
+        val fileName = "pocket_noc_backup_enc_" + formatFileStamp() + ".json"
+        return shareExportFile(context, fileName, encryptedJsonContent, "application/json", chooserTitle)
     }
 
     private fun shareExportFile(

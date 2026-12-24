@@ -341,4 +341,66 @@
     <string name="biometric_lock_title">Pocket NOC Locked</string>
     <string name="biometric_lock_subtitle">Authenticate to access your nodes, alerts, and network tools</string>
     <string name="biometric_unlock_action">Unlock</string>
+    <string name="settings_hysteresis_title">Consecutive failures before DOWN</string>
+    <string name="settings_hysteresis_subtitle">Avoid false alerts caused by momentary jitter or packet drops</string>
+    <string name="settings_hysteresis_opt_1">1 (Immediate)</string>
+    <string name="settings_hysteresis_opt_2">2 checks</string>
+    <string name="settings_hysteresis_opt_3">3 checks</string>
+    <string name="settings_webhook_toggle_secret">Show or hide secret</string>
+    <string name="action_pause_all">Pause all nodes</string>
+    <string name="action_resume_all">Resume all nodes</string>
+    <string name="badge_retry_count">RETRY %1$d/%2$d</string>
+    <string name="tool_http">HTTP</string>
+    <string name="tool_trace">Traceroute</string>
+
+    <string name="http_title">HTTP Inspector</string>
+    <string name="http_subtitle">Inspect status code, redirects, timing, and response headers</string>
+    <string name="http_url_label">URL or host (e.g., https://example.com)</string>
+    <string name="http_method_label">Method</string>
+    <string name="http_run_action">Inspect HTTP</string>
+    <string name="http_running">Requesting...</string>
+    <string name="http_invalid_url">Enter a valid URL or domain</string>
+    <string name="http_error">Request failed</string>
+    <string name="http_status_label">STATUS</string>
+    <string name="http_time_label">TIME</string>
+    <string name="http_redirects_label">HOPS</string>
+    <string name="http_final_url">Final URL</string>
+    <string name="http_headers_title">Response Headers (%1$d)</string>
+    <string name="http_redirect_chain">Redirect chain</string>
+
+    <string name="trace_title">Traceroute (TTL)</string>
+    <string name="trace_subtitle">Trace network hops step by step using ICMP TTL probes</string>
+    <string name="trace_host_label">Target IP or domain</string>
+    <string name="trace_max_hops_label">Max hops</string>
+    <string name="trace_start_action">Start Trace</string>
+    <string name="trace_stop_action">Stop</string>
+    <string name="trace_running_hop">Probing TTL %1$d / %2$d...</string>
+    <string name="trace_completed">Trace completed in %1$d hops</string>
+    <string name="trace_empty_hint">Start a traceroute to inspect intermediate routers and hop latency.</string>
+    <string name="trace_invalid_host">Enter a valid host or IP address</string>
+    <string name="trace_timeout_hop">* Request timed out</string>
+    <string name="trace_reached_badge">TARGET</string>
+    <string name="ops_metrics_title">Operational Metrics</string>
+    <string name="ops_metric_availability">AVAILABILITY</string>
+    <string name="ops_metric_mttr">MTTR</string>
+    <string name="ops_metric_incidents">INCIDENTS</string>
+    <string name="ops_metric_resolved">RESOLVED</string>
+    <string name="ops_metric_avg_lat">AVG LAT</string>
+    <string name="ops_report_section">=== Operational Summary ===</string>
+
+    <string name="backup_crypto_title">Encrypted JSON Backup (AES-256)</string>
+    <string name="backup_crypto_subtitle">Protect exported nodes and settings with a password</string>
+    <string name="backup_crypto_export_action">Export Encrypted</string>
+    <string name="backup_crypto_import_action">Import Encrypted</string>
+    <string name="backup_crypto_export_title">Encrypt Backup</string>
+    <string name="backup_crypto_import_title">Decrypt Backup</string>
+    <string name="backup_crypto_password_label">Backup password</string>
+    <string name="backup_crypto_confirm_label">Confirm password</string>
+    <string name="backup_crypto_min_length">Use at least 6 characters</string>
+    <string name="backup_crypto_mismatch">Passwords do not match</string>
+    <string name="backup_crypto_wrong_password">Invalid password or corrupted backup</string>
+    <string name="backup_crypto_export_ok">Encrypted backup ready to share</string>
+    <string name="backup_crypto_import_ok">Decrypted and imported %1$d nodes</string>
+    <string name="backup_crypto_cancel">Cancel</string>
+    <string name="backup_crypto_continue">Continue</string>
 </resources>

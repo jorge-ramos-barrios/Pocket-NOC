@@ -32,7 +32,8 @@ data class Endpoint(
     val isPinned: Boolean = false,
     val expectedKeyword: String = "",
     val sslDaysRemaining: Long? = null,
-    val keywordMatched: Boolean? = null
+    val keywordMatched: Boolean? = null,
+    val consecutiveFailures: Int = 0
 )
 
 data class AlertEvent(
@@ -59,7 +60,8 @@ data class AppSettings(
     val webhookProvider: WebhookProvider = WebhookProvider.DISCORD,
     val webhookUrl: String = "",
     val webhookChatId: String = "",
-    val biometricLockEnabled: Boolean = false
+    val biometricLockEnabled: Boolean = false,
+    val failureThreshold: Int = 1
 )
 
 data class LocalNetworkInfo(

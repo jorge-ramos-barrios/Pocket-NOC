@@ -223,12 +223,14 @@ object NetworkTools {
     }
 
     private fun probeLanHost(ip: String): LanHostResult? {
-        val start = System.currentTimeMillis()
         var detectedPort: Int? = null
         var reachable = false
+        var latency = 1L
 
         for (port in quickLanPorts) {
+            val probeStart = System.currentTimeMillis()
             if (isTcpPortOpen(ip, port, 220)) {
+                latency = (System.currentTimeMillis() - probeStart).coerceAtLeast(1L)
                 detectedPort = port
                 reachable = true
                 break
@@ -236,14 +238,16 @@ object NetworkTools {
         }
 
         if (!reachable) {
+            val reachStart = System.currentTimeMillis()
             reachable = runCatching {
                 InetAddress.getByName(ip).isReachable(280)
             }.getOrDefault(false)
+            if (reachable) {
+                latency = (System.currentTimeMillis() - reachStart).coerceAtLeast(1L)
+            }
         }
 
         if (!reachable) return null
-
-        val latency = (System.currentTimeMillis() - start).coerceAtLeast(1L)
         val hostName = runCatching {
             val resolved = InetAddress.getByName(ip).canonicalHostName
             if (resolved.isNotBlank() && resolved != ip) resolved else null

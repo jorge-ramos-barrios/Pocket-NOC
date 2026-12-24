@@ -47,6 +47,7 @@ class NocStorage(context: Context) {
                 put("expectedKeyword", ep.expectedKeyword)
                 if (ep.sslDaysRemaining != null) put("sslDaysRemaining", ep.sslDaysRemaining)
                 if (ep.keywordMatched != null) put("keywordMatched", ep.keywordMatched)
+                put("consecutiveFailures", ep.consecutiveFailures)
             }
             jsonArray.put(obj)
         }
@@ -99,7 +100,8 @@ class NocStorage(context: Context) {
                         isPinned = obj.optBoolean("isPinned", false),
                         expectedKeyword = obj.optString("expectedKeyword", ""),
                         sslDaysRemaining = if (obj.has("sslDaysRemaining") && !obj.isNull("sslDaysRemaining")) obj.getLong("sslDaysRemaining") else null,
-                        keywordMatched = if (obj.has("keywordMatched") && !obj.isNull("keywordMatched")) obj.getBoolean("keywordMatched") else null
+                        keywordMatched = if (obj.has("keywordMatched") && !obj.isNull("keywordMatched")) obj.getBoolean("keywordMatched") else null,
+                        consecutiveFailures = obj.optInt("consecutiveFailures", 0)
                     )
                 )
             }
@@ -162,6 +164,7 @@ class NocStorage(context: Context) {
             put("webhookUrl", settings.webhookUrl)
             put("webhookChatId", settings.webhookChatId)
             put("biometricLockEnabled", settings.biometricLockEnabled)
+            put("failureThreshold", settings.failureThreshold)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -187,7 +190,8 @@ class NocStorage(context: Context) {
                 }.getOrDefault(WebhookProvider.DISCORD),
                 webhookUrl = obj.optString("webhookUrl", ""),
                 webhookChatId = obj.optString("webhookChatId", ""),
-                biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false)
+                biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false),
+                failureThreshold = obj.optInt("failureThreshold", 1).coerceIn(1, 5)
             )
         }.getOrDefault(AppSettings())
     }

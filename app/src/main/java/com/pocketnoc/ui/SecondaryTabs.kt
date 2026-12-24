@@ -19,12 +19,16 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Wifi
@@ -43,12 +47,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.data.BackupImportResult
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.data.ReportExporter
+import com.pocketnoc.data.BackupCrypto
+import com.pocketnoc.data.OpsMetricsCalculator
 import com.pocketnoc.data.exportFullBackupJson
 import com.pocketnoc.data.importFullBackupJson
 import com.pocketnoc.data.loadLatencySamples
@@ -67,6 +75,8 @@ import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.network.WebhookNotifier
 import java.text.SimpleDateFormat
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.Locale
 
@@ -86,12 +96,14 @@ fun HistoryTab(
     endpoints: List<Endpoint>,
     netInfo: LocalNetworkInfo,
     storage: NocStorage,
-    thresholds: LatencyThresholds
+    thresholds: LatencyThresholds,
+    alerts: List<AlertEvent> = emptyList()
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
     var actionNotice by remember { mutableStateOf<String?>(null) }
+    val opsMetrics = remember(endpoints, alerts) { OpsMetricsCalculator.compute(endpoints, alerts) }
 
     val samplesByEndpointId = remember(endpoints) {
         val now = System.currentTimeMillis()
@@ -171,6 +183,13 @@ fun HistoryTab(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        OpsMetricsCard(
+            metrics = opsMetrics,
+            showAvailability = true
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -179,7 +198,7 @@ fun HistoryTab(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val report = buildString {
-                        appendLine(ReportExporter.buildTextSummary(activeProfileName, endpoints, thresholds))
+                        appendLine(ReportExporter.buildTextSummary(activeProfileName, endpoints, thresholds, alerts))
                         appendLine(context.getString(R.string.report_local_net, netInfo.connectionType, netInfo.localIp))
                     }.trim()
                     clipboard.setText(AnnotatedString(report))
@@ -345,9 +364,11 @@ fun HistoryTab(
 @Composable
 fun AlertsTab(
     alerts: List<AlertEvent>,
-    onClearAlerts: () -> Unit
+    onClearAlerts: () -> Unit,
+    endpoints: List<Endpoint> = emptyList()
 ) {
     val haptics = LocalHapticFeedback.current
+    val alertsOpsMetrics = remember(endpoints, alerts) { OpsMetricsCalculator.compute(endpoints, alerts) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -387,6 +408,14 @@ fun AlertsTab(
                     Text(stringResource(R.string.action_clear), color = NocColors.NeonRed, fontSize = 13.sp)
                 }
             }
+        }
+
+        if (alerts.isNotEmpty() || endpoints.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OpsMetricsCard(
+                metrics = alertsOpsMetrics,
+                showAvailability = endpoints.isNotEmpty()
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -466,13 +495,23 @@ fun SettingsTab(
     var isTestingWebhook by remember { mutableStateOf(false) }
     var webhookFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var biometricError by remember { mutableStateOf<String?>(null) }
+    var showWebhookSecret by remember { mutableStateOf(false) }
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
+    var showEncryptExportDialog by remember { mutableStateOf(false) }
+    var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+    var decryptError by remember { mutableStateOf<String?>(null) }
 
     fun applyImportedJson(rawJson: String): Boolean {
         val clean = rawJson.removePrefix("\uFEFF")
+        if (BackupCrypto.isEncryptedBackup(clean)) {
+            pendingEncryptedImport = clean
+            decryptError = null
+            showImportDialog = false
+            return true
+        }
         return when (val result = storage.importFullBackupJson(clean)) {
             is BackupImportResult.FullProfiles -> {
                 onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds)
@@ -645,6 +684,47 @@ fun SettingsTab(
                             selected = selected,
                             onClick = { onUpdateSettings(settings.copy(timeoutMs = ms)) },
                             label = { Text("${ms / 1000}s", fontFamily = FontFamily.Monospace) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NocColors.NeonPurple,
+                                selectedLabelColor = Color.White,
+                                containerColor = NocColors.SurfaceElevated,
+                                labelColor = NocColors.TextSecondary
+                            )
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = stringResource(R.string.settings_hysteresis_title),
+                    color = NocColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.settings_hysteresis_subtitle),
+                    color = NocColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val hystOptions = listOf(
+                    1 to stringResource(R.string.settings_hysteresis_opt_1),
+                    2 to stringResource(R.string.settings_hysteresis_opt_2),
+                    3 to stringResource(R.string.settings_hysteresis_opt_3)
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(hystOptions) { (count, label) ->
+                        val selected = settings.failureThreshold == count
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(failureThreshold = count))
+                            },
+                            label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NocColors.NeonPurple,
                                 selectedLabelColor = Color.White,
@@ -1056,6 +1136,17 @@ fun SettingsTab(
                                 fontSize = 12.sp
                             )
                         },
+                        visualTransformation = if (showWebhookSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showWebhookSecret = !showWebhookSecret }) {
+                                Icon(
+                                    imageVector = if (showWebhookSecret) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = stringResource(R.string.settings_webhook_toggle_secret),
+                                    tint = NocColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
                         singleLine = true,
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
                         shape = RoundedCornerShape(12.dp),
@@ -1453,6 +1544,63 @@ fun SettingsTab(
                     Text(stringResource(R.string.action_share_json), color = NocColors.NeonBlue, fontSize = 13.sp)
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showEncryptExportDialog = true
+                        },
+                        border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.72f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = NocColors.NeonPurpleLight,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.backup_crypto_export_action),
+                            color = NocColors.NeonPurpleLight,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            jsonFilePicker.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        border = BorderStroke(1.dp, NocColors.NeonMint.copy(alpha = 0.72f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LockOpen,
+                            contentDescription = null,
+                            tint = NocColors.NeonMint,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.backup_crypto_import_action),
+                            color = NocColors.NeonMint,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 if (statusMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -1623,6 +1771,58 @@ fun SettingsTab(
                 }
             }
         }
+    }
+
+    if (showEncryptExportDialog) {
+        BackupPasswordDialog(
+            isEncryptMode = true,
+            onDismiss = { showEncryptExportDialog = false },
+            onConfirm = { password ->
+                showEncryptExportDialog = false
+                val plainJson = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
+                scope.launch {
+                    val encrypted = withContext(Dispatchers.Default) {
+                        BackupCrypto.encrypt(plainJson, password)
+                    }
+                    val shared = ReportExporter.shareEncryptedJsonFile(
+                        context = context,
+                        encryptedJsonContent = encrypted,
+                        chooserTitle = context.getString(R.string.backup_crypto_export_title)
+                    )
+                    statusMessage = if (shared) {
+                        context.getString(R.string.backup_crypto_export_ok)
+                    } else {
+                        context.getString(R.string.json_share_failed)
+                    }
+                }
+            }
+        )
+    }
+
+    if (pendingEncryptedImport != null) {
+        BackupPasswordDialog(
+            isEncryptMode = false,
+            externalError = decryptError,
+            onDismiss = {
+                pendingEncryptedImport = null
+                decryptError = null
+            },
+            onConfirm = { password ->
+                val rawCipher = pendingEncryptedImport ?: return@BackupPasswordDialog
+                scope.launch {
+                    val decrypted = withContext(Dispatchers.Default) {
+                        BackupCrypto.decrypt(rawCipher, password)
+                    }
+                    if (decrypted == null) {
+                        decryptError = context.getString(R.string.backup_crypto_wrong_password)
+                    } else {
+                        pendingEncryptedImport = null
+                        decryptError = null
+                        applyImportedJson(decrypted)
+                    }
+                }
+            }
+        )
     }
 }
 

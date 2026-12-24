@@ -39,7 +39,8 @@ object NetworkMonitor {
     suspend fun checkEndpoint(
         endpoint: Endpoint,
         timeoutMs: Int = 3000,
-        retriesOnFailure: Int = 1
+        retriesOnFailure: Int = 1,
+        failureThreshold: Int = 1
     ): Endpoint = withContext(Dispatchers.IO) {
         var result = runSingleProbe(endpoint, timeoutMs)
         var attemptsLeft = retriesOnFailure.coerceAtLeast(0)
@@ -68,14 +69,29 @@ object NetworkMonitor {
             result.keywordMatched
         }
 
+        val safeThreshold = failureThreshold.coerceIn(1, 5)
+        val nextFailures = if (result.status == ServiceStatus.UP) 0 else endpoint.consecutiveFailures + 1
+        val effectiveStatus = when {
+            result.status == ServiceStatus.UP -> ServiceStatus.UP
+            nextFailures >= safeThreshold || endpoint.status == ServiceStatus.DOWN -> ServiceStatus.DOWN
+            endpoint.status == ServiceStatus.UP -> ServiceStatus.UP
+            else -> ServiceStatus.UNKNOWN
+        }
+        val effectiveLatency = if (effectiveStatus == ServiceStatus.UP && result.status == ServiceStatus.DOWN) {
+            endpoint.latencyMs
+        } else {
+            result.latencyMs
+        }
+
         endpoint.copy(
-            status = result.status,
-            latencyMs = result.latencyMs,
+            status = effectiveStatus,
+            latencyMs = effectiveLatency,
             httpCode = result.httpCode,
             lastChecked = now,
             history = updatedHistory,
             sslDaysRemaining = resolvedSslDays,
-            keywordMatched = resolvedKeyword
+            keywordMatched = resolvedKeyword,
+            consecutiveFailures = nextFailures
         )
     }
 

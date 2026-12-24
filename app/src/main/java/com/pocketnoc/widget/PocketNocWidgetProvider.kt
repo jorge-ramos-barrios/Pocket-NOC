@@ -19,6 +19,7 @@ import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.network.NetworkMonitor
+import com.pocketnoc.network.WebhookNotifier
 import com.pocketnoc.ui.wrapLanguageContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,18 +47,43 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
-            updateAllWidgets(context, isRefreshing = true)
-            val pendingResult = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    runQuickWidgetScan(context.applicationContext)
-                } finally {
-                    updateAllWidgets(context.applicationContext, isRefreshing = false)
-                    pendingResult.finish()
+        when (intent.action) {
+            ACTION_REFRESH -> {
+                updateAllWidgets(context, isRefreshing = true)
+                val pendingResult = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        runQuickWidgetScan(context.applicationContext)
+                    } finally {
+                        updateAllWidgets(context.applicationContext, isRefreshing = false)
+                        pendingResult.finish()
+                    }
                 }
             }
+
+            ACTION_NEXT_PROFILE -> {
+                switchToNextProfile(context.applicationContext)
+                updateAllWidgets(context.applicationContext, isRefreshing = false)
+            }
         }
+    }
+
+    private fun switchToNextProfile(context: Context) {
+        val localizedCtx = wrapLanguageContext(context)
+        val storage = NocStorage(context)
+        val profiles = storage.ensureDefaultProfiles(
+            context = context,
+            defaultHomeName = localizedCtx.getString(R.string.profile_default_home),
+            defaultTestsName = localizedCtx.getString(R.string.profile_default_tests)
+        )
+        if (profiles.size <= 1) return
+
+        val currentId = storage.getActiveProfileId(context)
+        val currentIndex = profiles.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
+        val nextProfile = profiles[(currentIndex + 1) % profiles.size]
+
+        storage.saveProfiles(context, profiles, nextProfile.id)
+        storage.saveEndpoints(nextProfile.endpoints)
     }
 
     private suspend fun runQuickWidgetScan(context: Context) {
@@ -87,7 +113,8 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
                         NetworkMonitor.checkEndpoint(
                             endpoint = ep,
                             timeoutMs = widgetTimeout,
-                            retriesOnFailure = 0
+                            retriesOnFailure = 0,
+                            failureThreshold = settings.failureThreshold
                         )
                     }
                 }
@@ -111,32 +138,39 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
                 maxSamples = 200
             )
             if (prev.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
-                val msg = updated.httpCode?.let {
-                    localizedCtx.getString(R.string.alert_down_http, it)
-                } ?: localizedCtx.getString(R.string.alert_down_timeout)
-                alerts.add(
-                    0,
-                    AlertEvent(
-                        id = UUID.randomUUID().toString(),
-                        endpointName = updated.name,
-                        hostInfo = "${updated.host}:${updated.port}",
-                        message = msg,
-                        timestamp = nowAlert,
-                        isDown = true
-                    )
+                val msg = when {
+                    updated.keywordMatched == false && updated.expectedKeyword.isNotBlank() ->
+                        localizedCtx.getString(R.string.alert_down_keyword, updated.expectedKeyword)
+                    updated.httpCode != null ->
+                        localizedCtx.getString(R.string.alert_down_http, updated.httpCode)
+                    else ->
+                        localizedCtx.getString(R.string.alert_down_timeout)
+                }
+                val alertEvent = AlertEvent(
+                    id = UUID.randomUUID().toString(),
+                    endpointName = updated.name,
+                    hostInfo = "${updated.host}:${updated.port}",
+                    message = msg,
+                    timestamp = nowAlert,
+                    isDown = true
                 )
+                alerts.add(0, alertEvent)
+                if (settings.webhookEnabled) {
+                    WebhookNotifier.sendAlert(settings, alertEvent)
+                }
             } else if (prev.status == ServiceStatus.DOWN && updated.status == ServiceStatus.UP) {
-                alerts.add(
-                    0,
-                    AlertEvent(
-                        id = UUID.randomUUID().toString(),
-                        endpointName = updated.name,
-                        hostInfo = "${updated.host}:${updated.port}",
-                        message = localizedCtx.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
-                        timestamp = nowAlert,
-                        isDown = false
-                    )
+                val alertEvent = AlertEvent(
+                    id = UUID.randomUUID().toString(),
+                    endpointName = updated.name,
+                    hostInfo = "${updated.host}:${updated.port}",
+                    message = localizedCtx.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
+                    timestamp = nowAlert,
+                    isDown = false
                 )
+                alerts.add(0, alertEvent)
+                if (settings.webhookEnabled) {
+                    WebhookNotifier.sendAlert(settings, alertEvent)
+                }
             }
         }
 
@@ -152,6 +186,7 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.pocketnoc.widget.ACTION_REFRESH"
+        const val ACTION_NEXT_PROFILE = "com.pocketnoc.widget.ACTION_NEXT_PROFILE"
 
         fun updateAllWidgets(context: Context, isRefreshing: Boolean = false) {
             runCatching {
@@ -193,12 +228,12 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
                 .map { it.lastChecked }
                 .lastOrNull { it.isNotBlank() && it != "--" && it != "--:--:--" }
 
+            val baseProfileName = activeProfile?.name ?: localizedCtx.getString(R.string.profile_default_home)
+            val profileLabel = if (profiles.size > 1) "$baseProfileName ⇄" else baseProfileName
+
             val views = RemoteViews(context.packageName, R.layout.widget_pocket_noc)
             views.setTextViewText(R.id.widget_title, localizedCtx.getString(R.string.app_name))
-            views.setTextViewText(
-                R.id.widget_profile,
-                activeProfile?.name ?: localizedCtx.getString(R.string.profile_default_home)
-            )
+            views.setTextViewText(R.id.widget_profile, profileLabel)
             views.setTextViewText(R.id.widget_up_value, upCount.toString())
             views.setTextViewText(R.id.widget_up_label, localizedCtx.getString(R.string.status_active))
             views.setTextViewText(R.id.widget_down_value, downCount.toString())
@@ -233,6 +268,21 @@ class PocketNocWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widget_root, launchPending)
+
+            if (profiles.size > 1) {
+                val nextProfileIntent = Intent(context, PocketNocWidgetProvider::class.java).apply {
+                    action = ACTION_NEXT_PROFILE
+                }
+                val nextProfilePending = PendingIntent.getBroadcast(
+                    context,
+                    2000 + widgetId,
+                    nextProfileIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widget_profile, nextProfilePending)
+            } else {
+                views.setOnClickPendingIntent(R.id.widget_profile, launchPending)
+            }
 
             val refreshIntent = Intent(context, PocketNocWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH

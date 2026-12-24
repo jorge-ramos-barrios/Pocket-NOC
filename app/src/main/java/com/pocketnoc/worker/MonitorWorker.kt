@@ -71,7 +71,7 @@ class MonitorWorker(
                         ep
                     } else {
                         semaphore.withPermit {
-                            val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs)
+                            val checked = NetworkMonitor.checkEndpoint(ep, settings.timeoutMs, failureThreshold = settings.failureThreshold)
                             storage.appendLatencySample(
                                 context = applicationContext,
                                 endpointId = checked.id,

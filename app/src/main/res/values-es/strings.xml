@@ -341,4 +341,66 @@
     <string name="biometric_lock_title">Pocket NOC bloqueado</string>
     <string name="biometric_lock_subtitle">Autentícate para acceder a tus nodos, alertas y herramientas</string>
     <string name="biometric_unlock_action">Desbloquear</string>
+    <string name="settings_hysteresis_title">Fallos consecutivos antes de CAÍDO</string>
+    <string name="settings_hysteresis_subtitle">Evita falsas alertas por microcortes o jitter momentáneo</string>
+    <string name="settings_hysteresis_opt_1">1 (Inmediato)</string>
+    <string name="settings_hysteresis_opt_2">2 chequeos</string>
+    <string name="settings_hysteresis_opt_3">3 chequeos</string>
+    <string name="settings_webhook_toggle_secret">Mostrar u ocultar secreto</string>
+    <string name="action_pause_all">Pausar todos</string>
+    <string name="action_resume_all">Reanudar todos</string>
+    <string name="badge_retry_count">REINT %1$d/%2$d</string>
+    <string name="tool_http">HTTP</string>
+    <string name="tool_trace">Traceroute</string>
+
+    <string name="http_title">Inspector HTTP</string>
+    <string name="http_subtitle">Inspecciona código de estado, redirecciones, tiempos y cabeceras</string>
+    <string name="http_url_label">URL o host (ej. https://ejemplo.com)</string>
+    <string name="http_method_label">Método</string>
+    <string name="http_run_action">Inspeccionar HTTP</string>
+    <string name="http_running">Consultando...</string>
+    <string name="http_invalid_url">Ingresa una URL o dominio válido</string>
+    <string name="http_error">Error en la solicitud</string>
+    <string name="http_status_label">ESTADO</string>
+    <string name="http_time_label">TIEMPO</string>
+    <string name="http_redirects_label">SALTOS</string>
+    <string name="http_final_url">URL final</string>
+    <string name="http_headers_title">Cabeceras de respuesta (%1$d)</string>
+    <string name="http_redirect_chain">Cadena de redirecciones</string>
+
+    <string name="trace_title">Traceroute (TTL)</string>
+    <string name="trace_subtitle">Traza saltos de red paso a paso usando sondas ICMP TTL</string>
+    <string name="trace_host_label">IP o dominio destino</string>
+    <string name="trace_max_hops_label">Máx. saltos</string>
+    <string name="trace_start_action">Iniciar traza</string>
+    <string name="trace_stop_action">Detener</string>
+    <string name="trace_running_hop">Sondeando TTL %1$d / %2$d...</string>
+    <string name="trace_completed">Traza completada en %1$d saltos</string>
+    <string name="trace_empty_hint">Inicia un traceroute para ver routers intermedios y latencia por salto.</string>
+    <string name="trace_invalid_host">Ingresa un host o IP válido</string>
+    <string name="trace_timeout_hop">* Sin respuesta</string>
+    <string name="trace_reached_badge">DESTINO</string>
+    <string name="ops_metrics_title">Métricas operativas</string>
+    <string name="ops_metric_availability">DISPONIB.</string>
+    <string name="ops_metric_mttr">MTTR</string>
+    <string name="ops_metric_incidents">INCIDENTES</string>
+    <string name="ops_metric_resolved">RESUELTOS</string>
+    <string name="ops_metric_avg_lat">LAT PROM</string>
+    <string name="ops_report_section">=== Resumen Operativo ===</string>
+
+    <string name="backup_crypto_title">Respaldo JSON cifrado (AES-256)</string>
+    <string name="backup_crypto_subtitle">Protege nodos y configuraciones exportadas con contraseña</string>
+    <string name="backup_crypto_export_action">Exportar cifrado</string>
+    <string name="backup_crypto_import_action">Importar cifrado</string>
+    <string name="backup_crypto_export_title">Cifrar respaldo</string>
+    <string name="backup_crypto_import_title">Descifrar respaldo</string>
+    <string name="backup_crypto_password_label">Contraseña del respaldo</string>
+    <string name="backup_crypto_confirm_label">Confirmar contraseña</string>
+    <string name="backup_crypto_min_length">Usa al menos 6 caracteres</string>
+    <string name="backup_crypto_mismatch">Las contraseñas no coinciden</string>
+    <string name="backup_crypto_wrong_password">Contraseña incorrecta o archivo dañado</string>
+    <string name="backup_crypto_export_ok">Respaldo cifrado listo para compartir</string>
+    <string name="backup_crypto_import_ok">Descifrado: %1$d nodos importados</string>
+    <string name="backup_crypto_cancel">Cancelar</string>
+    <string name="backup_crypto_continue">Continuar</string>
 </resources>

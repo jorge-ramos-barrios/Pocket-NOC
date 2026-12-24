@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Http
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,11 +67,14 @@ import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.LocalNetworkInfo
 import com.pocketnoc.network.DnsRecordResult
+import com.pocketnoc.network.HttpInspectResult
 import com.pocketnoc.network.LanHostResult
 import com.pocketnoc.network.LivePingSample
 import com.pocketnoc.network.NetworkTools
+import com.pocketnoc.network.NetworkToolsExtra
 import com.pocketnoc.network.PortScanResult
 import com.pocketnoc.network.SslCertInfo
+import com.pocketnoc.network.TracerouteHop
 import com.pocketnoc.network.WolDevice
 import com.pocketnoc.network.loadWolDevices
 import com.pocketnoc.network.saveWolDevices
@@ -86,6 +91,8 @@ private enum class NetworkToolSection(val labelRes: Int, val icon: ImageVector) 
     LAN(R.string.tool_lan, Icons.Outlined.Router),
     PING(R.string.tool_ping, Icons.Outlined.Speed),
     PORTS(R.string.tool_ports, Icons.Outlined.Search),
+    HTTP(R.string.tool_http, Icons.Outlined.Http),
+    TRACE(R.string.tool_trace, Icons.Outlined.Timeline),
     DNS(R.string.tool_dns, Icons.Outlined.Dns),
     SSL(R.string.tool_ssl, Icons.Outlined.Security),
     CIDR(R.string.tool_cidr, Icons.Outlined.Calculate),
@@ -154,6 +161,20 @@ fun ToolsTab(
 
     var cidrInput by remember { mutableStateOf("$defaultSubnet.1/24") }
 
+    var httpUrlInput by remember { mutableStateOf("https://cloudflare.com") }
+    var httpMethod by remember { mutableStateOf("GET") }
+    var isInspectingHttp by remember { mutableStateOf(false) }
+    var httpResult by remember { mutableStateOf<HttpInspectResult?>(null) }
+    var httpError by remember { mutableStateOf<String?>(null) }
+
+    var traceHostInput by remember { mutableStateOf("1.1.1.1") }
+    var traceMaxHops by remember { mutableStateOf(15) }
+    var isTracing by remember { mutableStateOf(false) }
+    var traceCurrentTtl by remember { mutableStateOf(0) }
+    var traceHops by remember { mutableStateOf<List<TracerouteHop>>(emptyList()) }
+    var traceError by remember { mutableStateOf<String?>(null) }
+    var traceJob by remember { mutableStateOf<Job?>(null) }
+
     var wolName by remember { mutableStateOf("") }
     var wolMac by remember { mutableStateOf("") }
     var wolBroadcast by remember { mutableStateOf("$defaultSubnet.255") }
@@ -173,6 +194,7 @@ fun ToolsTab(
         onDispose {
             lanJob?.cancel()
             pingJob?.cancel()
+            traceJob?.cancel()
         }
     }
 
@@ -517,14 +539,17 @@ fun ToolsTab(
                         }
 
                         itemsIndexed(lanHosts, key = { _, host -> host.ip }) { idx, host ->
+                            val isMobileOrVpn = netInfo.connectionType == "Cellular" || netInfo.connectionType == "VPN"
+                            val warnMs = if (isMobileOrVpn) 150L else 60L
+                            val critMs = if (isMobileOrVpn) 350L else 180L
                             val accent = when {
-                                host.latencyMs >= 100L -> NocColors.NeonRed
-                                host.latencyMs >= 25L -> NocColors.NeonAmber
+                                host.latencyMs >= critMs -> NocColors.NeonRed
+                                host.latencyMs >= warnMs -> NocColors.NeonAmber
                                 else -> NocColors.NeonMint
                             }
                             val tintBg = when {
-                                host.latencyMs >= 100L -> NocColors.RedTintBg.copy(alpha = 0.55f)
-                                host.latencyMs >= 25L -> NocColors.AmberTintBg.copy(alpha = 0.52f)
+                                host.latencyMs >= critMs -> NocColors.RedTintBg.copy(alpha = 0.55f)
+                                host.latencyMs >= warnMs -> NocColors.AmberTintBg.copy(alpha = 0.52f)
                                 else -> NocColors.GreenTintBg.copy(alpha = 0.45f)
                             }
                             val addInteraction = remember { MutableInteractionSource() }
@@ -1179,6 +1204,98 @@ fun ToolsTab(
                             }
                         }
                     }
+                }
+
+                NetworkToolSection.HTTP -> {
+                    httpInspectorSection(
+                        urlInput = httpUrlInput,
+                        onUrlChange = {
+                            httpUrlInput = it
+                            httpError = null
+                        },
+                        method = httpMethod,
+                        onMethodChange = { httpMethod = it },
+                        isRunning = isInspectingHttp,
+                        result = httpResult,
+                        error = httpError,
+                        fieldColors = fieldColors,
+                        cardBorder = cardBorder,
+                        onInspect = {
+                            val raw = httpUrlInput.trim()
+                            if (raw.isEmpty()) {
+                                httpError = context.getString(R.string.http_invalid_url)
+                                return@httpInspectorSection
+                            }
+                            isInspectingHttp = true
+                            httpError = null
+                            httpResult = null
+                            scope.launch {
+                                val res = NetworkToolsExtra.inspectHttp(raw, httpMethod)
+                                if (res.error != null) {
+                                    httpError = context.getString(R.string.http_error) + " (${res.error})"
+                                } else {
+                                    httpResult = res
+                                }
+                                isInspectingHttp = false
+                            }
+                        },
+                        onCopyValue = { text ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            clipboard.setText(AnnotatedString(text))
+                            globalFeedback = context.getString(R.string.action_copied) + ": " + text.take(48)
+                        }
+                    )
+                }
+
+                NetworkToolSection.TRACE -> {
+                    tracerouteSection(
+                        hostInput = traceHostInput,
+                        onHostChange = {
+                            traceHostInput = it
+                            traceError = null
+                        },
+                        maxHops = traceMaxHops,
+                        onMaxHopsChange = { traceMaxHops = it },
+                        isTracing = isTracing,
+                        currentTtl = traceCurrentTtl,
+                        hops = traceHops,
+                        error = traceError,
+                        fieldColors = fieldColors,
+                        cardBorder = cardBorder,
+                        onStartOrStop = {
+                            if (isTracing) {
+                                traceJob?.cancel()
+                                isTracing = false
+                                return@tracerouteSection
+                            }
+                            val host = traceHostInput.trim()
+                            if (host.isEmpty()) {
+                                traceError = context.getString(R.string.trace_invalid_host)
+                                return@tracerouteSection
+                            }
+                            traceJob?.cancel()
+                            traceHops = emptyList()
+                            traceCurrentTtl = 1
+                            traceError = null
+                            isTracing = true
+                            traceJob = scope.launch {
+                                NetworkToolsExtra.runTraceroute(
+                                    rawHost = host,
+                                    maxHops = traceMaxHops,
+                                    onHop = { hop ->
+                                        traceCurrentTtl = hop.ttl + 1
+                                        traceHops = traceHops + hop
+                                    }
+                                )
+                                isTracing = false
+                            }
+                        },
+                        onCopyValue = { text ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            clipboard.setText(AnnotatedString(text))
+                            globalFeedback = context.getString(R.string.action_copied) + ": " + text
+                        }
+                    )
                 }
 
                 NetworkToolSection.DNS -> {

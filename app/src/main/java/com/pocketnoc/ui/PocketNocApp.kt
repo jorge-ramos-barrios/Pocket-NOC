@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -261,6 +262,7 @@ fun PocketNocApp(storage: NocStorage) {
         val targetProfileId = activeProfileId
         val snapshot = endpoints
         val timeoutMs = settings.timeoutMs
+        val failureThreshold = settings.failureThreshold
 
         if (silent) {
             isContinuousTicking = true
@@ -281,7 +283,7 @@ fun PocketNocApp(storage: NocStorage) {
                                 ep
                             } else {
                                 semaphore.withPermit {
-                                    val checked = NetworkMonitor.checkEndpoint(ep, timeoutMs)
+                                    val checked = NetworkMonitor.checkEndpoint(ep, timeoutMs, failureThreshold = failureThreshold)
                                     storage.appendLatencySample(
                                         context = context,
                                         endpointId = checked.id,
@@ -361,10 +363,11 @@ fun PocketNocApp(storage: NocStorage) {
         scope.launch {
             isScanning = true
             val timeoutMs = settings.timeoutMs
+            val failureThreshold = settings.failureThreshold
             endpoints = endpoints.map { if (it.id == id) it.copy(status = ServiceStatus.CHECKING) else it }
             val (refreshedThresholds, checked) = withContext(Dispatchers.IO) {
                 val th = storage.loadLatencyThresholds(context)
-                val res = NetworkMonitor.checkEndpoint(target, timeoutMs)
+                val res = NetworkMonitor.checkEndpoint(target, timeoutMs, failureThreshold = failureThreshold)
                 storage.appendLatencySample(
                     context = context,
                     endpointId = res.id,
@@ -565,6 +568,7 @@ fun PocketNocApp(storage: NocStorage) {
                         searchQuery = searchQuery,
                         isScanning = isScanning,
                         isContinuousActive = settings.continuousMonitoringEnabled && isAppInForeground,
+                        failureThreshold = settings.failureThreshold,
                         onSelectProfile = { switchProfile(it) },
                         onAddProfile = { showNewProfileDialog = true },
                         onRequestDeleteProfile = { profilePendingDelete = it },
@@ -579,6 +583,10 @@ fun PocketNocApp(storage: NocStorage) {
                         },
                         onQuickTogglePin = { ep ->
                             persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPinned = !it.isPinned) else it })
+                        },
+                        onTogglePauseAll = {
+                            val shouldResume = endpoints.all { it.isPaused }
+                            persistEndpoints(endpoints.map { it.copy(isPaused = !shouldResume) })
                         }
                     )
 
@@ -604,7 +612,8 @@ fun PocketNocApp(storage: NocStorage) {
                         endpoints = endpoints,
                         netInfo = netInfo,
                         storage = storage,
-                        thresholds = thresholds
+                        thresholds = thresholds,
+                        alerts = alerts
                     )
 
                     NavTab.ALERTS -> AlertsTab(
@@ -614,7 +623,8 @@ fun PocketNocApp(storage: NocStorage) {
                             scope.launch(Dispatchers.IO) {
                                 storage.saveAlerts(emptyList())
                             }
-                        }
+                        },
+                        endpoints = endpoints
                     )
 
                     NavTab.SETTINGS -> SettingsTab(
@@ -1028,6 +1038,7 @@ private fun MonitorTabContent(
     searchQuery: String,
     isScanning: Boolean,
     isContinuousActive: Boolean,
+    failureThreshold: Int,
     onSelectProfile: (String) -> Unit,
     onAddProfile: () -> Unit,
     onRequestDeleteProfile: (NetworkProfile) -> Unit,
@@ -1038,7 +1049,8 @@ private fun MonitorTabContent(
     onEndpointClick: (Endpoint) -> Unit,
     onQuickCheck: (Endpoint) -> Unit,
     onQuickTogglePause: (Endpoint) -> Unit,
-    onQuickTogglePin: (Endpoint) -> Unit
+    onQuickTogglePin: (Endpoint) -> Unit,
+    onTogglePauseAll: () -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val pullState = rememberPullToRefreshState()
@@ -1336,48 +1348,85 @@ private fun MonitorTabContent(
 
                 if (endpoints.isNotEmpty()) {
                     item(key = "search_bar") {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.search_nodes_hint),
-                                    color = NocColors.TextMuted,
-                                    fontSize = 13.sp
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = NocColors.TextMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { onSearchQueryChange("") }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = null,
-                                            tint = NocColors.TextSecondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                        val allPaused = endpoints.isNotEmpty() && endpoints.all { it.isPaused }
+                        val pauseAllInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                placeholder = {
+                                    Text(
+                                        text = stringResource(R.string.search_nodes_hint),
+                                        color = NocColors.TextMuted,
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        tint = NocColors.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                trailingIcon = if (searchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(onClick = { onSearchQueryChange("") }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = null,
+                                                tint = NocColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
+                                } else null,
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = NocColors.NeonPurpleLight,
+                                    unfocusedBorderColor = NocColors.BorderSubtle.copy(alpha = 0.7f),
+                                    focusedContainerColor = NocColors.SurfaceCard,
+                                    unfocusedContainerColor = NocColors.SurfaceCard,
+                                    focusedTextColor = NocColors.TextPrimary,
+                                    unfocusedTextColor = NocColors.TextPrimary
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (allPaused) NocColors.GreenTintBg else NocColors.AmberTintBg.copy(alpha = 0.65f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (allPaused) NocColors.NeonMint.copy(alpha = 0.65f)
+                                    else NocColors.NeonAmber.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .pressBounce(pauseAllInteraction, 0.94f)
+                                    .clickable(
+                                        interactionSource = pauseAllInteraction,
+                                        indication = LocalIndication.current
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onTogglePauseAll()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (allPaused) Icons.Outlined.PlayCircleOutline else Icons.Outlined.PauseCircleOutline,
+                                        contentDescription = stringResource(if (allPaused) R.string.action_resume_all else R.string.action_pause_all),
+                                        tint = if (allPaused) NocColors.NeonMint else NocColors.NeonAmber,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
-                            } else null,
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = NocColors.NeonPurpleLight,
-                                unfocusedBorderColor = NocColors.BorderSubtle.copy(alpha = 0.7f),
-                                focusedContainerColor = NocColors.SurfaceCard,
-                                unfocusedContainerColor = NocColors.SurfaceCard,
-                                focusedTextColor = NocColors.TextPrimary,
-                                unfocusedTextColor = NocColors.TextPrimary
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                            }
+                        }
                     }
 
                     item(key = "status_filters") {
@@ -1474,6 +1523,7 @@ private fun MonitorTabContent(
                         EndpointCard(
                             endpoint = ep,
                             thresholds = thresholds,
+                            failureThreshold = failureThreshold,
                             animationIndex = idx,
                             onClick = { onEndpointClick(ep) },
                             onQuickCheck = { onQuickCheck(ep) },
@@ -1578,6 +1628,7 @@ private fun ModernKpiCard(
 private fun EndpointCard(
     endpoint: Endpoint,
     thresholds: LatencyThresholds,
+    failureThreshold: Int,
     animationIndex: Int,
     onClick: () -> Unit,
     onQuickCheck: () -> Unit,
@@ -1827,6 +1878,24 @@ private fun EndpointCard(
                                             stringResource(R.string.badge_ssl_days, sslDays)
                                         },
                                         color = sslAccent,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (!endpoint.isPaused && endpoint.status != ServiceStatus.DOWN && endpoint.consecutiveFailures > 0 && failureThreshold > 1) {
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(NocColors.NeonAmber.copy(alpha = 0.24f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.badge_retry_count, endpoint.consecutiveFailures, failureThreshold),
+                                        color = NocColors.NeonAmber,
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Bold,
