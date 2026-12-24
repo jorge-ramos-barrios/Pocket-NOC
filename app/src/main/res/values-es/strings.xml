@@ -473,4 +473,13 @@
     <string name="webhook_pending_items_title">Envíos pendientes</string>
     <string name="webhook_retry_done_ok">Webhooks pendientes enviados</string>
     <string name="webhook_retry_done_partial">Quedan %1$d webhook(s) pendientes</string>
+    <string name="webhook_deliveries_title">Envíos de webhook</string>
+    <string name="webhook_deliveries_empty">Sin envíos pendientes ni fallidos</string>
+    <string name="webhook_deliveries_summary">%1$d pendientes · %2$d fallidos</string>
+    <string name="webhook_history_clear">Limpiar</string>
+    <string name="webhook_status_pending">Pendiente</string>
+    <string name="webhook_status_failed">Fallido</string>
+    <string name="webhook_attempts_count">Intentos: %1$d</string>
+    <string name="webhook_single_retry_ok">Envío completado</string>
+    <string name="webhook_single_retry_fail">El reintento falló; se conserva en fallidos</string>
 </resources>

@@ -264,6 +264,36 @@ object WebhookQueue {
         trimmedRemaining.isEmpty()
     }
 
+    suspend fun retryFailedItem(context: Context, failureId: String): Boolean = queueMutex.withLock {
+        val appCtx = context.applicationContext
+        val log = loadFailureLogsLocked(appCtx).firstOrNull {
+            it.id == failureId || it.alert?.id == failureId
+        } ?: return@withLock false
+        val savedAlert = log.alert ?: return@withLock false
+
+        val settings = NocStorage(appCtx).loadSettings()
+        if (!settings.webhookEnabled) return@withLock false
+
+        if (!hasActiveNetwork(appCtx)) {
+            upsertFailureLogLocked(appCtx, savedAlert, "No network", log.attempts)
+            return@withLock false
+        }
+
+        val res = WebhookNotifier.sendAlert(settings, savedAlert)
+        if (res.success) {
+            removeFailureLogsByAlertIdsLocked(appCtx, setOf(savedAlert.id))
+            val remainingQueue = loadQueueLocked(appCtx).filterNot { it.alert.id == savedAlert.id }
+            saveQueueLocked(appCtx, remainingQueue)
+            true
+        } else {
+            val online = hasActiveNetwork(appCtx)
+            val errMsg = if (online) sanitizeError(res.error) else "No network"
+            val nextAttempts = if (online) log.attempts + 1 else log.attempts
+            upsertFailureLogLocked(appCtx, savedAlert, errMsg, nextAttempts)
+            false
+        }
+    }
+
     fun scheduleRetryIfPending(context: Context) {
         val appCtx = context.applicationContext
         val pending = getPendingItems(appCtx)

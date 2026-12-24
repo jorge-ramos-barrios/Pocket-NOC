@@ -473,4 +473,13 @@
     <string name="webhook_pending_items_title">Pending deliveries</string>
     <string name="webhook_retry_done_ok">Pending webhooks delivered</string>
     <string name="webhook_retry_done_partial">%1$d webhook(s) still pending</string>
+    <string name="webhook_deliveries_title">Webhook deliveries</string>
+    <string name="webhook_deliveries_empty">No pending or failed deliveries</string>
+    <string name="webhook_deliveries_summary">%1$d pending · %2$d failed</string>
+    <string name="webhook_history_clear">Clear</string>
+    <string name="webhook_status_pending">Pending</string>
+    <string name="webhook_status_failed">Failed</string>
+    <string name="webhook_attempts_count">Attempts: %1$d</string>
+    <string name="webhook_single_retry_ok">Webhook delivered</string>
+    <string name="webhook_single_retry_fail">Retry failed; kept in failed list</string>
 </resources>
