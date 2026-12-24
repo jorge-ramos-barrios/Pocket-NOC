@@ -1,5 +1,6 @@
 package com.pocketnoc.ui
 
+import com.pocketnoc.worker.AckStore
 import com.pocketnoc.model.ThemeMode
 import androidx.compose.material.icons.outlined.Palette
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -369,7 +370,9 @@ fun AlertsTab(
     onClearAlerts: () -> Unit,
     endpoints: List<Endpoint> = emptyList()
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    var ackedIds by remember(alerts) { mutableStateOf(AckStore.getAllAcked(context).keys) }
     val alertsOpsMetrics = remember(endpoints, alerts) { OpsMetricsCalculator.compute(endpoints, alerts) }
     Column(
         modifier = Modifier
@@ -398,6 +401,8 @@ fun AlertsTab(
             if (alerts.isNotEmpty()) {
                 TextButton(onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    AckStore.clearAll(context)
+                    ackedIds = emptySet()
                     onClearAlerts()
                 }) {
                     Icon(
@@ -467,6 +472,51 @@ fun AlertsTab(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
+                            val isAcked = alert.id in ackedIds
+                            if (isAcked || alert.isDown) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isAcked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(NocColors.NeonMint.copy(alpha = 0.2f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = "✓ " + stringResource(R.string.alert_acked_badge),
+                                                color = NocColors.NeonMint,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                AckStore.markAck(context, alert.id)
+                                                ackedIds = ackedIds + alert.id
+                                            },
+                                            border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.65f)),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.notif_action_ack),
+                                                color = NocColors.NeonPurpleLight,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -782,7 +832,7 @@ fun SettingsTab(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf(3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")) { (sec, label) ->
+                        items(listOf(3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s", 30 to "30s", 60 to "60s")) { (sec, label) ->
                             val selected = settings.continuousIntervalSeconds == sec
                             FilterChip(
                                 selected = selected,
@@ -806,7 +856,14 @@ fun SettingsTab(
                             )
                         }
                     }
-                } else {
+                
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_guard_battery_hint),
+                        color = NocColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+} else {
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.6f))
                     Spacer(modifier = Modifier.height(14.dp))

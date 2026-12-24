@@ -1,5 +1,7 @@
 package com.pocketnoc
 
+import com.pocketnoc.worker.GuardService
+import android.content.Intent
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -45,6 +47,14 @@ class MainActivity : FragmentActivity() {
         val settings = storage.loadSettings()
         if (settings.backgroundAlertsEnabled) {
             MonitorWorker.schedule(applicationContext, true, settings.backgroundIntervalMinutes)
+        }
+        if (settings.continuousMonitoringEnabled) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    applicationContext,
+                    Intent(applicationContext, GuardService::class.java)
+                )
+            }
         }
 
         setContent {

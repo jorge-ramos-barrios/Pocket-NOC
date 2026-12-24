@@ -2,18 +2,19 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
 }
 
 android {
     namespace = "com.pocketnoc"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pocketnoc"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 141
+        versionName = "1.1"
     }
 
     val ksFile = file(System.getenv("POCKET_NOC_KEYSTORE_PATH") ?: "keystore/pocket-noc.jks")
@@ -26,8 +27,23 @@ android {
                 keyPassword = System.getenv("POCKET_NOC_KEY_PASSWORD") ?: ""
             }
         }
-        buildTypes {
-            getByName("debug") {
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("pocketNoc")
+            }
+        }
+        getByName("release") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (ksFile.exists()) {
                 signingConfig = signingConfigs.getByName("pocketNoc")
             }
         }
@@ -55,4 +71,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+
+    val roomVersion = "2.6.1"
+    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-ktx:$roomVersion")
+    ksp("androidx.room:room-compiler:$roomVersion")
 }

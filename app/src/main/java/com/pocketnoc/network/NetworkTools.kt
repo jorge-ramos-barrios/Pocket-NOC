@@ -1,5 +1,10 @@
 package com.pocketnoc.network
 
+import javax.net.ssl.X509TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.SSLContext
+import java.security.KeyStore
 import android.content.Context
 import com.pocketnoc.data.NocStorage
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +61,8 @@ data class SslCertInfo(
     val validFrom: String,
     val validUntil: String,
     val daysRemaining: Long,
-    val protocol: String
+    val protocol: String,
+    val problems: List<String> = emptyList()
 )
 
 data class WolDevice(
@@ -520,33 +526,103 @@ object NetworkTools {
         if (host.isEmpty()) return@withContext null
 
         runCatching {
-            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            val socket = factory.createSocket() as SSLSocket
-            socket.use { ssl ->
-                ssl.soTimeout = timeoutMs
-                ssl.connect(InetSocketAddress(host, port), timeoutMs)
-                ssl.startHandshake()
-                val session = ssl.session
-                val cert = session.peerCertificates.firstOrNull() as? X509Certificate
-                    ?: return@runCatching null
+            val systemTm = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                .apply { init(null as KeyStore?) }
+                .trustManagers
+                .filterIsInstance<X509TrustManager>()
+                .first()
 
-                val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                val nowMs = System.currentTimeMillis()
-                val diffMs = cert.notAfter.time - nowMs
-                val daysRemaining = TimeUnit.MILLISECONDS.toDays(diffMs)
-
-                SslCertInfo(
-                    host = host,
-                    port = port,
-                    subjectCn = extractCn(cert.subjectX500Principal.name),
-                    issuerCn = extractCn(cert.issuerX500Principal.name),
-                    validFrom = dateFmt.format(cert.notBefore),
-                    validUntil = dateFmt.format(cert.notAfter),
-                    daysRemaining = daysRemaining,
-                    protocol = session.protocol ?: "TLS"
-                )
+            var seenCert: X509Certificate? = null
+            val recordingTm = object : X509TrustManager by systemTm {
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                    seenCert = chain.firstOrNull()
+                    systemTm.checkServerTrusted(chain, authType)
+                }
             }
+
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, arrayOf<TrustManager>(recordingTm), null)
+
+            var handshakeFailure: Throwable? = null
+            var protocol = "TLS"
+
+            Socket().use { raw ->
+                raw.connect(InetSocketAddress(host, port), timeoutMs)
+                raw.soTimeout = timeoutMs
+                (sslContext.socketFactory.createSocket(raw, host, port, true) as SSLSocket).use { ssl ->
+                    handshakeFailure = runCatching {
+                        ssl.startHandshake()
+                        protocol = ssl.session?.protocol ?: "TLS"
+                        if (seenCert == null) {
+                            seenCert = ssl.session?.peerCertificates?.firstOrNull() as? X509Certificate
+                        }
+                    }.exceptionOrNull()
+                    if (protocol == "TLS") {
+                        runCatching { ssl.session?.protocol }
+                            .getOrNull()
+                            ?.takeIf { it.isNotBlank() && !it.equals("NONE", ignoreCase = true) }
+                            ?.let { protocol = it }
+                    }
+                }
+            }
+
+            val cert = seenCert ?: return@runCatching null
+            val now = Date()
+            val problems = buildList {
+                handshakeFailure?.let { err ->
+                    val detail = err.cause?.message ?: err.message ?: err.javaClass.simpleName
+                    add("UNTRUSTED:$detail")
+                }
+                if (cert.notAfter.before(now)) {
+                    add("EXPIRED")
+                }
+                if (cert.notBefore.after(now)) {
+                    add("NOT_YET_VALID")
+                }
+                if (!matchesCertHost(cert, host)) {
+                    add("HOSTNAME_MISMATCH:$host")
+                }
+            }
+
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val diffMs = cert.notAfter.time - now.time
+            val daysRemaining = TimeUnit.MILLISECONDS.toDays(diffMs)
+
+            SslCertInfo(
+                host = host,
+                port = port,
+                subjectCn = extractCn(cert.subjectX500Principal.name),
+                issuerCn = extractCn(cert.issuerX500Principal.name),
+                validFrom = dateFmt.format(cert.notBefore),
+                validUntil = dateFmt.format(cert.notAfter),
+                daysRemaining = daysRemaining,
+                protocol = protocol,
+                problems = problems
+            )
         }.getOrNull()
+    }
+
+    private fun matchesCertHost(cert: X509Certificate, host: String): Boolean {
+        val sans = runCatching { cert.subjectAlternativeNames }.getOrNull().orEmpty()
+        if (sans.isNotEmpty()) {
+            return sans.any { san ->
+                val type = san.getOrNull(0) as? Int ?: return@any false
+                val value = san.getOrNull(1) as? String ?: return@any false
+                when (type) {
+                    2 -> if (value.startsWith("*.")) {
+                        val suffix = value.drop(2)
+                        val hostTail = host.substringAfter('.', "")
+                        hostTail.isNotEmpty() && hostTail.equals(suffix, ignoreCase = true)
+                    } else {
+                        value.equals(host, ignoreCase = true)
+                    }
+                    7 -> value.equals(host, ignoreCase = true)
+                    else -> false
+                }
+            }
+        }
+        val cn = extractCn(cert.subjectX500Principal.name)
+        return cn.equals(host, ignoreCase = true)
     }
 
     private fun extractCn(principalName: String): String {

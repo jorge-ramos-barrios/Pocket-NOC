@@ -162,7 +162,7 @@ class NocStorage(context: Context) {
             put("quietAllowPinned", settings.quietAllowPinned)
             put("webhookEnabled", settings.webhookEnabled)
             put("webhookProvider", settings.webhookProvider.name)
-            put("webhookUrl", settings.webhookUrl)
+            put("webhookUrl", SecretStore.encrypt(settings.webhookUrl))
             put("webhookChatId", settings.webhookChatId)
             put("biometricLockEnabled", settings.biometricLockEnabled)
             put("failureThreshold", settings.failureThreshold)
@@ -179,7 +179,7 @@ class NocStorage(context: Context) {
             AppSettings(
                 timeoutMs = obj.optInt("timeoutMs", 3000),
                 autoRefreshSeconds = obj.optInt("autoRefreshSeconds", 0),
-                backgroundAlertsEnabled = obj.optBoolean("backgroundAlertsEnabled", false),
+                backgroundAlertsEnabled = obj.optBoolean("backgroundAlertsEnabled", true),
                 backgroundIntervalMinutes = obj.optInt("backgroundIntervalMinutes", 15),
                 continuousMonitoringEnabled = obj.optBoolean("continuousMonitoringEnabled", false),
                 continuousIntervalSeconds = obj.optInt("continuousIntervalSeconds", 5).coerceIn(2, 60),
@@ -191,7 +191,7 @@ class NocStorage(context: Context) {
                 webhookProvider = runCatching {
                     WebhookProvider.valueOf(obj.optString("webhookProvider", "DISCORD"))
                 }.getOrDefault(WebhookProvider.DISCORD),
-                webhookUrl = obj.optString("webhookUrl", ""),
+                webhookUrl = SecretStore.decrypt(obj.optString("webhookUrl", "")),
                 webhookChatId = obj.optString("webhookChatId", ""),
                 biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false),
                 failureThreshold = obj.optInt("failureThreshold", 1).coerceIn(1, 5),

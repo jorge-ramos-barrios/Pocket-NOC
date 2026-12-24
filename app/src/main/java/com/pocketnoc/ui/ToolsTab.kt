@@ -1718,8 +1718,9 @@ fun ToolsTab(
                                 val cert = sslResult
                                 if (cert != null) {
                                     Spacer(modifier = Modifier.height(14.dp))
+                                    val hasProblems = cert.problems.isNotEmpty()
                                     val daysColor = when {
-                                        cert.daysRemaining <= 14 -> NocColors.NeonRed
+                                        hasProblems || cert.daysRemaining <= 14 -> NocColors.NeonRed
                                         cert.daysRemaining <= 30 -> NocColors.NeonAmber
                                         else -> NocColors.NeonMint
                                     }
@@ -1758,6 +1759,44 @@ fun ToolsTab(
                                                 ToolDetailRow(stringResource(R.string.ssl_valid_from_label), cert.validFrom)
                                                 ToolDetailRow(stringResource(R.string.ssl_valid_until_label), cert.validUntil)
                                                 ToolDetailRow(stringResource(R.string.ssl_protocol_label), "${cert.protocol} • :${cert.port}")
+                                                if (cert.problems.isNotEmpty()) {
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    HorizontalDivider(color = NocColors.NeonRed.copy(alpha = 0.45f))
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.ssl_problems_title),
+                                                        color = NocColors.NeonRed,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    cert.problems.forEach { rawProblem ->
+                                                        val formattedProblem = when {
+                                                            rawProblem.startsWith("UNTRUSTED:") ->
+                                                                stringResource(R.string.ssl_problem_untrusted, rawProblem.removePrefix("UNTRUSTED:"))
+                                                            rawProblem == "EXPIRED" ->
+                                                                stringResource(R.string.ssl_problem_expired)
+                                                            rawProblem == "NOT_YET_VALID" ->
+                                                                stringResource(R.string.ssl_problem_not_yet_valid)
+                                                            rawProblem.startsWith("HOSTNAME_MISMATCH:") ->
+                                                                stringResource(R.string.ssl_problem_hostname_mismatch, rawProblem.removePrefix("HOSTNAME_MISMATCH:"))
+                                                            else -> rawProblem
+                                                        }
+                                                        Text(
+                                                            text = "• $formattedProblem",
+                                                            color = NocColors.NeonRed,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                } else {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = "✓ " + stringResource(R.string.ssl_status_trusted),
+                                                        color = NocColors.NeonMint,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
                                             }
                                         }
                                     }

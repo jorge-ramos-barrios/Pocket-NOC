@@ -39,6 +39,7 @@ import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.network.WebhookNotifier
 import com.pocketnoc.ui.wrapLanguageContext
+import com.pocketnoc.worker.MonitorEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -170,101 +171,7 @@ object WidgetCoordinator {
     }
 
     suspend fun runQuickWidgetScan(context: Context) {
-        val localizedCtx = wrapLanguageContext(context)
-        val storage = NocStorage(context)
-        val settings = storage.loadSettings()
-
-        val profiles = storage.ensureDefaultProfiles(
-            context = context,
-            defaultHomeName = localizedCtx.getString(R.string.profile_default_home),
-            defaultTestsName = localizedCtx.getString(R.string.profile_default_tests)
-        )
-        val activeProfileId = storage.getActiveProfileId(context)
-        val activeProfile = profiles.find { it.id == activeProfileId } ?: profiles.firstOrNull()
-        val rawEndpoints = activeProfile?.endpoints?.ifEmpty { storage.loadEndpoints() }
-            ?: storage.loadEndpoints()
-        if (rawEndpoints.none { !it.isPaused }) return
-
-        val hydrated = storage.hydrateEndpointsHistory(context, rawEndpoints)
-        val widgetTimeout = settings.timeoutMs.coerceAtMost(2500)
-        val checkedList = coroutineScope {
-            hydrated.map { ep ->
-                async {
-                    if (ep.isPaused) {
-                        ep
-                    } else {
-                        NetworkMonitor.checkEndpoint(
-                            endpoint = ep,
-                            timeoutMs = widgetTimeout,
-                            retriesOnFailure = 0,
-                            failureThreshold = settings.failureThreshold
-                        )
-                    }
-                }
-            }.awaitAll()
-        }
-
-        val alerts = storage.loadAlerts().toMutableList()
-        val nowAlert = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
-
-        hydrated.zip(checkedList).forEach { (prev, updated) ->
-            if (prev.isPaused) return@forEach
-            storage.appendLatencySample(
-                context = context,
-                endpointId = updated.id,
-                sample = LatencySample(
-                    timestampEpochMs = System.currentTimeMillis(),
-                    latencyMs = updated.latencyMs,
-                    status = updated.status,
-                    httpCode = updated.httpCode
-                ),
-                maxSamples = 200
-            )
-            if (prev.status != ServiceStatus.DOWN && updated.status == ServiceStatus.DOWN) {
-                val msg = when {
-                    updated.keywordMatched == false && updated.expectedKeyword.isNotBlank() ->
-                        localizedCtx.getString(R.string.alert_down_keyword, updated.expectedKeyword)
-                    updated.httpCode != null ->
-                        localizedCtx.getString(R.string.alert_down_http, updated.httpCode)
-                    else ->
-                        localizedCtx.getString(R.string.alert_down_timeout)
-                }
-                val alertEvent = AlertEvent(
-                    id = UUID.randomUUID().toString(),
-                    endpointName = updated.name,
-                    hostInfo = "${updated.host}:${updated.port}",
-                    message = msg,
-                    timestamp = nowAlert,
-                    isDown = true
-                )
-                alerts.add(0, alertEvent)
-                if (settings.webhookEnabled) {
-                    WebhookNotifier.sendAlert(settings, alertEvent)
-                }
-            } else if (prev.status == ServiceStatus.DOWN && updated.status == ServiceStatus.UP) {
-                val alertEvent = AlertEvent(
-                    id = UUID.randomUUID().toString(),
-                    endpointName = updated.name,
-                    hostInfo = "${updated.host}:${updated.port}",
-                    message = localizedCtx.getString(R.string.alert_recovered, updated.latencyMs ?: 0L),
-                    timestamp = nowAlert,
-                    isDown = false
-                )
-                alerts.add(0, alertEvent)
-                if (settings.webhookEnabled) {
-                    WebhookNotifier.sendAlert(settings, alertEvent)
-                }
-            }
-        }
-
-        storage.saveEndpoints(checkedList)
-        if (activeProfile != null) {
-            val updatedProfiles = profiles.map { profile ->
-                if (profile.id == activeProfile.id) profile.copy(endpoints = checkedList) else profile
-            }
-            storage.saveProfiles(context, updatedProfiles, activeProfile.id)
-        }
-        storage.saveAlerts(alerts.take(50))
+        MonitorEngine.runOnce(context)
     }
 
     fun bindCommonChrome(

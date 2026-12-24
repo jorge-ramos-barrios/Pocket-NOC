@@ -1,5 +1,9 @@
 package com.pocketnoc.ui
 
+import com.pocketnoc.worker.MonitorEngine
+import com.pocketnoc.worker.GuardService
+import androidx.core.content.ContextCompat
+import android.content.Intent
 import com.pocketnoc.model.ThemeMode
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
@@ -294,8 +298,6 @@ fun PocketNocApp(storage: NocStorage) {
         if (endpoints.none { !it.isPaused } || isScanning || isContinuousTicking) return
         val targetProfileId = activeProfileId
         val snapshot = endpoints
-        val timeoutMs = settings.timeoutMs
-        val failureThreshold = settings.failureThreshold
 
         if (silent) {
             isContinuousTicking = true
@@ -305,75 +307,30 @@ fun PocketNocApp(storage: NocStorage) {
         }
 
         try {
-            val (refreshedNet, refreshedThresholds, results) = withContext(Dispatchers.IO) {
+            val ((refreshedNet, refreshedThresholds), (refreshedProfiles, refreshedAlerts)) = withContext(Dispatchers.IO) {
+                MonitorEngine.runOnce(context)
                 val nInfo = safeNetInfo()
                 val th = storage.loadLatencyThresholds(context)
-                val semaphore = Semaphore(8)
-                val checkedList = coroutineScope {
-                    snapshot.map { ep ->
-                        async {
-                            if (ep.isPaused) {
-                                ep
-                            } else {
-                                semaphore.withPermit {
-                                    val checked = NetworkMonitor.checkEndpoint(ep, timeoutMs, failureThreshold = failureThreshold)
-                                    storage.appendLatencySample(
-                                        context = context,
-                                        endpointId = checked.id,
-                                        sample = LatencySample(
-                                            timestampEpochMs = System.currentTimeMillis(),
-                                            latencyMs = checked.latencyMs,
-                                            status = checked.status,
-                                            httpCode = checked.httpCode
-                                        ),
-                                        maxSamples = 200
-                                    )
-                                    checked
-                                }
-                            }
-                        }
-                    }.awaitAll()
+                val loadedProfiles = storage.ensureDefaultProfiles(
+                    context = context,
+                    defaultHomeName = context.getString(R.string.profile_default_home),
+                    defaultTestsName = context.getString(R.string.profile_default_tests)
+                ).map { p ->
+                    p.copy(endpoints = storage.hydrateEndpointsHistory(context, p.endpoints))
                 }
-                Triple(nInfo, th, checkedList)
+                val loadedAlerts = storage.loadAlerts()
+                (nInfo to th) to (loadedProfiles to loadedAlerts)
             }
-
-            if (activeProfileId != targetProfileId) return
 
             netInfo = refreshedNet
             thresholds = refreshedThresholds
-
-            val updatedAlerts = alerts.toMutableList()
-            snapshot.zip(results).forEach { (prev, updated) ->
-                if (!prev.isPaused) {
-                    recordTransitionAlert(prev, updated, updatedAlerts)
-                }
-            }
-
-            val resultsById = results.associateBy { it.id }
-            val mergedEndpoints = endpoints.map { current ->
-                val checked = resultsById[current.id]
-                if (checked != null && !current.isPaused) {
-                    checked.copy(
-                        name = current.name,
-                        host = current.host,
-                        port = current.port,
-                        group = current.group,
-                        checkType = current.checkType,
-                        notes = current.notes,
-                        isPaused = current.isPaused,
-                        isPinned = current.isPinned,
-                        expectedKeyword = current.expectedKeyword
-                    )
-                } else {
-                    current
-                }
-            }
-
-            val finalAlerts = updatedAlerts.take(50)
-            alerts = finalAlerts
-            persistEndpoints(mergedEndpoints)
-            withContext(Dispatchers.IO) {
-                storage.saveAlerts(finalAlerts)
+            profiles = refreshedProfiles
+            alerts = refreshedAlerts
+            val activeNow = refreshedProfiles.find { it.id == activeProfileId }
+                ?: refreshedProfiles.find { it.id == targetProfileId }
+                ?: refreshedProfiles.firstOrNull()
+            if (activeNow != null) {
+                endpoints = activeNow.endpoints
             }
         } finally {
             if (silent) {
@@ -669,7 +626,18 @@ fun PocketNocApp(storage: NocStorage) {
                         storage = storage,
                         onUpdateSettings = { updated ->
                             val themeChanged = updated.themeMode != settings.themeMode
+                            val continuousChanged = updated.continuousMonitoringEnabled != settings.continuousMonitoringEnabled
                             settings = updated
+                            if (continuousChanged) {
+                                runCatching {
+                                    val guardIntent = Intent(context, GuardService::class.java)
+                                    if (updated.continuousMonitoringEnabled) {
+                                        ContextCompat.startForegroundService(context, guardIntent)
+                                    } else {
+                                        context.stopService(guardIntent)
+                                    }
+                                }
+                            }
                             scope.launch(Dispatchers.IO) {
                                 storage.saveSettings(updated)
                                 if (themeChanged) {

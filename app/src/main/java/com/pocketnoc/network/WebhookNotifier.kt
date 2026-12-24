@@ -126,7 +126,7 @@ object WebhookNotifier {
     private fun resolveTargetUrl(provider: WebhookProvider, rawInput: String): String? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
-        return when (provider) {
+        val url = when (provider) {
             WebhookProvider.TELEGRAM -> {
                 if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
                     trimmed
@@ -134,14 +134,9 @@ object WebhookNotifier {
                     "https://api.telegram.org/bot$trimmed/sendMessage"
                 }
             }
-            else -> {
-                if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                    trimmed
-                } else {
-                    null
-                }
-            }
+            else -> trimmed
         }
+        return if (url.startsWith("https://", ignoreCase = true)) url else null
     }
 
     private fun buildPayload(

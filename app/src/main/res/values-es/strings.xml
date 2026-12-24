@@ -427,4 +427,22 @@
     <string name="widget_offline_label">CAÍDO</string>
     <string name="widget_pinned_badge">PIN</string>
     <string name="widget_crit_badge">CRIT</string>
+    <string name="ssl_problems_title">Advertencias del certificado</string>
+    <string name="ssl_problem_untrusted">No confiable: %1$s</string>
+    <string name="ssl_problem_expired">Certificado vencido</string>
+    <string name="ssl_problem_not_yet_valid">Certificado aún no vigente</string>
+    <string name="ssl_problem_hostname_mismatch">El nombre no coincide con %1$s</string>
+    <string name="ssl_status_trusted">Cadena confiable y host verificado</string>
+
+    <string name="notif_action_ack">Reconocer</string>
+    <string name="alert_acked_badge">RECONOCIDA</string>
+    <string name="notif_ssl_expiring_title">Certificado por vencer: %1$s</string>
+    <string name="notif_ssl_expiring_body">Quedan %1$d días</string>
+    <string name="notif_latency_crit_title">Latencia crítica: %1$s</string>
+    <string name="notif_latency_crit_body">%1$d ms</string>
+
+    <string name="guard_channel_name">Modo guardia</string>
+    <string name="guard_notif_title">Pocket NOC en guardia</string>
+    <string name="guard_notif_body">Monitoreando todos los perfiles en segundo plano</string>
+    <string name="settings_guard_battery_hint">Consejo: excluye Pocket NOC de la optimización de batería para guardias nocturnas</string>
 </resources>

@@ -22,7 +22,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.11.1'
 
       - name: Decode persistent keystore
         env:
@@ -40,21 +40,24 @@ jobs:
       - name: Bump versionCode
         run: |
           NEXT_CODE=$((100 + ${GITHUB_RUN_NUMBER:-1}))
+          if [ "$NEXT_CODE" -lt 141 ]; then
+            NEXT_CODE=141
+          fi
           sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEXT_CODE}/" app/build.gradle.kts
           grep -n "versionCode" app/build.gradle.kts
 
-      - name: Build Pocket-NOC APK
+      - name: Build Pocket-NOC Release APK
         env:
           POCKET_NOC_KEYSTORE_PATH: keystore/pocket-noc.jks
           POCKET_NOC_STORE_PASSWORD: ${{ secrets.POCKET_NOC_STORE_PASSWORD }}
           POCKET_NOC_KEY_PASSWORD: ${{ secrets.POCKET_NOC_KEY_PASSWORD }}
           POCKET_NOC_KEY_ALIAS: ${{ secrets.POCKET_NOC_KEY_ALIAS }}
-        run: gradle assembleDebug
+        run: gradle assembleRelease
 
       - name: Rename APK to Pocket-NOC.apk
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pocket-NOC.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Pocket-NOC.apk
           ls -lh dist/Pocket-NOC.apk
 
       - name: Upload APK

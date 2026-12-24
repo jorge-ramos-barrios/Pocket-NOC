@@ -48,7 +48,7 @@ data class AlertEvent(
 data class AppSettings(
     val timeoutMs: Int = 3000,
     val autoRefreshSeconds: Int = 0,
-    val backgroundAlertsEnabled: Boolean = false,
+    val backgroundAlertsEnabled: Boolean = true,
     val backgroundIntervalMinutes: Int = 15,
     val continuousMonitoringEnabled: Boolean = false,
     val continuousIntervalSeconds: Int = 5,
