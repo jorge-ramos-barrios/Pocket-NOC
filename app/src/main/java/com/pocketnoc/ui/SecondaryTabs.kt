@@ -85,7 +85,6 @@ import java.util.Date
 import java.util.Locale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 
 private data class HistoryDisplayItem(
     val endpointName: String,
@@ -377,15 +376,15 @@ fun AlertsTab(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var ackRecords by remember(alerts) { mutableStateOf(AckStore.getAllAckRecords(context)) }
-    val alertsLifecycleOwner = LocalLifecycleOwner.current
+    val alertsLifecycleOwner = remember(context) { context.findLifecycleOwner() }
     DisposableEffect(alertsLifecycleOwner, alerts) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 ackRecords = AckStore.getAllAckRecords(context)
             }
         }
-        alertsLifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { alertsLifecycleOwner.lifecycle.removeObserver(observer) }
+        alertsLifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { alertsLifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
     val alertsOpsMetrics = remember(endpoints, alerts) { OpsMetricsCalculator.compute(endpoints, alerts) }
     Column(

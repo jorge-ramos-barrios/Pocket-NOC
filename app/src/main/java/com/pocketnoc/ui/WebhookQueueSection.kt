@@ -1,5 +1,7 @@
 package com.pocketnoc.ui
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,37 +48,69 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleOwner
 import com.pocketnoc.R
+import com.pocketnoc.network.QueuedWebhook
+import com.pocketnoc.network.WebhookFailureLog
 import com.pocketnoc.network.WebhookQueue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal fun Context.findLifecycleOwner(): LifecycleOwner? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is LifecycleOwner) return current
+        current = current.baseContext
+    }
+    return current as? LifecycleOwner
+}
 
 @Composable
 fun WebhookQueueSection(refreshKey: Any? = null) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleOwner = remember(context) { context.findLifecycleOwner() }
 
-    var version by remember { mutableIntStateOf(0) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+    var pending by remember { mutableStateOf<List<QueuedWebhook>>(emptyList()) }
+    var failed by remember { mutableStateOf<List<WebhookFailureLog>>(emptyList()) }
+    var loadError by remember { mutableStateOf(false) }
     var retryingId by remember { mutableStateOf<String?>(null) }
+    var isClearing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                version++
+                reloadTick++
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
-    val pending = remember(version, refreshKey) { WebhookQueue.getPendingItems(context) }
-    val failed = remember(version, refreshKey) { WebhookQueue.getFailureLogs(context) }
+    LaunchedEffect(reloadTick, refreshKey) {
+        loadError = false
+        try {
+            val (loadedPending, loadedFailed) = withContext(Dispatchers.IO) {
+                val p = WebhookQueue.getPendingItems(context).take(10)
+                val f = WebhookQueue.getFailureLogs(context).take(10)
+                p to f
+            }
+            pending = loadedPending
+            failed = loadedFailed
+        } catch (_: Exception) {
+            pending = emptyList()
+            failed = emptyList()
+            loadError = true
+        }
+    }
+
     val hasItems = pending.isNotEmpty() || failed.isNotEmpty()
 
     Surface(
@@ -117,13 +152,22 @@ fun WebhookQueueSection(refreshKey: Any? = null) {
                 }
 
                 TextButton(
-                    enabled = hasItems && retryingId == null,
+                    enabled = hasItems && retryingId == null && !isClearing,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isClearing = true
                         scope.launch {
-                            WebhookQueue.clearQueueAndLogs(context)
-                            notice = null
-                            version++
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    WebhookQueue.clearQueueAndLogs(context)
+                                }
+                                notice = null
+                            } catch (_: Exception) {
+                                loadError = true
+                            } finally {
+                                isClearing = false
+                                reloadTick++
+                            }
                         }
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -142,6 +186,16 @@ fun WebhookQueueSection(refreshKey: Any? = null) {
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+            }
+
+            if (loadError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.webhook_deliveries_load_error),
+                    color = NocColors.NeonRed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
             notice?.let { (msg, ok) ->
@@ -259,7 +313,7 @@ fun WebhookQueueSection(refreshKey: Any? = null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         failed.forEach { log ->
                             val isRetrying = retryingId == log.id
-                            val canRetry = log.alert != null && retryingId == null
+                            val canRetry = log.alert != null && retryingId == null && !isClearing
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = NocColors.RedTintBg.copy(alpha = 0.65f),
@@ -320,14 +374,20 @@ fun WebhookQueueSection(refreshKey: Any? = null) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 retryingId = log.id
                                                 scope.launch {
-                                                    val ok = WebhookQueue.retryFailedItem(context, log.id)
+                                                    val ok = try {
+                                                        withContext(Dispatchers.IO) {
+                                                            WebhookQueue.retryFailedItem(context, log.id)
+                                                        }
+                                                    } catch (_: Exception) {
+                                                        false
+                                                    }
                                                     notice = if (ok) {
                                                         context.getString(R.string.webhook_single_retry_ok) to true
                                                     } else {
                                                         context.getString(R.string.webhook_single_retry_fail) to false
                                                     }
                                                     retryingId = null
-                                                    version++
+                                                    reloadTick++
                                                 }
                                             },
                                             border = BorderStroke(

@@ -482,4 +482,5 @@
     <string name="webhook_attempts_count">Attempts: %1$d</string>
     <string name="webhook_single_retry_ok">Webhook delivered</string>
     <string name="webhook_single_retry_fail">Retry failed; kept in failed list</string>
+    <string name="webhook_deliveries_load_error">Could not read webhook delivery history</string>
 </resources>

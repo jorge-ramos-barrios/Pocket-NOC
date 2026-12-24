@@ -482,4 +482,5 @@
     <string name="webhook_attempts_count">Intentos: %1$d</string>
     <string name="webhook_single_retry_ok">Envío completado</string>
     <string name="webhook_single_retry_fail">El reintento falló; se conserva en fallidos</string>
+    <string name="webhook_deliveries_load_error">No se pudo leer el historial de envíos de webhook</string>
 </resources>
