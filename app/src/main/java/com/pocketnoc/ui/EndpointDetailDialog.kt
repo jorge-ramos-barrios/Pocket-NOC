@@ -319,6 +319,21 @@ fun EndpointDetailDialog(
                     modifier = Modifier.weight(1f)
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            IncidentReportCopyButton(
+                onCopyReport = {
+                    buildEndpointIncidentReport(
+                        context = context,
+                        endpoint = endpoint,
+                        latestLatencyMs = latestLat,
+                        avgLatencyMs = avgLat,
+                        maxLatencyMs = maxLat,
+                        uptimePct = uptimePct,
+                        packetLossPct = packetLossPct,
+                        jitterMs = jitterMs
+                    )
+                }
+            )
 
             if (endpoint.isPaused) {
                 Spacer(modifier = Modifier.height(10.dp))

@@ -40,8 +40,8 @@ jobs:
       - name: Bump versionCode
         run: |
           NEXT_CODE=$((100 + ${GITHUB_RUN_NUMBER:-1}))
-          if [ "$NEXT_CODE" -lt 156 ]; then
-            NEXT_CODE=156
+          if [ "$NEXT_CODE" -lt 157 ]; then
+            NEXT_CODE=157
           fi
           sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEXT_CODE}/" app/build.gradle.kts
           grep -n "versionCode" app/build.gradle.kts

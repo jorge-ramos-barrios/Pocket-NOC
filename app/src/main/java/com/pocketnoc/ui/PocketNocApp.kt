@@ -146,6 +146,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.height
 
 private const val ALL_GROUPS_KEY = "__ALL__"
 
@@ -202,6 +203,7 @@ fun PocketNocApp(storage: NocStorage) {
 
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
     var showSettingsDrawer by remember { mutableStateOf(false) }
+    var settingsHintDismissed by remember { mutableStateOf(UiHintStore.isSettingsHintDismissed(context)) }
     var profiles by remember { mutableStateOf(initialProfiles) }
     var activeProfileId by remember { mutableStateOf(initialActiveProfileId) }
     var endpoints by remember { mutableStateOf(initialEndpoints) }
@@ -543,6 +545,10 @@ fun PocketNocApp(storage: NocStorage) {
     val openSettingsDrawer = {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         netInfo = safeNetInfo()
+        if (!settingsHintDismissed) {
+            UiHintStore.dismissSettingsHint(context)
+            settingsHintDismissed = true
+        }
         showSettingsDrawer = true
     }
 
@@ -643,7 +649,12 @@ fun PocketNocApp(storage: NocStorage) {
                             }
                             persistEndpoints(endpoints.map { it.copy(isPaused = !shouldResume) })
                         },
-                        onOpenSettings = openSettingsDrawer
+                        onOpenSettings = openSettingsDrawer,
+                        showSettingsHint = !settingsHintDismissed,
+                        onDismissSettingsHint = {
+                            UiHintStore.dismissSettingsHint(context)
+                            settingsHintDismissed = true
+                        }
                     )
 
                     NavTab.TOOLS -> ToolsTab(
@@ -1265,7 +1276,9 @@ private fun MonitorTabContent(
     onQuickTogglePause: (Endpoint) -> Unit,
     onQuickTogglePin: (Endpoint) -> Unit,
     onTogglePauseAll: () -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    showSettingsHint: Boolean = false,
+    onDismissSettingsHint: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val pullState = rememberPullToRefreshState()
@@ -1348,14 +1361,10 @@ private fun MonitorTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenSettings() }
-                        .padding(2.dp)
-                ) {
-                    PocketNocShieldLogo(size = 34.dp, isScanning = isScanning || isContinuousActive)
-                }
+                SettingsShieldTrigger(
+                    isScanning = isScanning || isContinuousActive,
+                    onClick = onOpenSettings
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.app_name),
@@ -1445,6 +1454,13 @@ private fun MonitorTabContent(
                     )
                 }
             }
+        }
+        if (showSettingsHint) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsDrawerHintBanner(
+                onOpen = onOpenSettings,
+                onDismiss = onDismissSettingsHint
+            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))

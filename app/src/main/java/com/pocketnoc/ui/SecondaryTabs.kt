@@ -486,49 +486,59 @@ fun AlertsTab(
                                 fontWeight = FontWeight.Medium
                             )
                             val ackRec = ackRecords[alert.id]
-                            if (ackRec != null || alert.isDown) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (ackRec != null) {
-                                        val ackTime = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
-                                            .format(Date(ackRec.ackedAtMs))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(NocColors.NeonMint.copy(alpha = 0.2f))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = "✓ ${stringResource(R.string.alert_acked_badge)} • ${ackRec.operator} • $ackTime",
-                                                color = NocColors.NeonMint,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                AckStore.markAck(context, alert.id)
-                                                ackRecords = AckStore.getAllAckRecords(context)
-                                            },
-                                            border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.65f)),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(30.dp)
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.notif_action_ack),
-                                                color = NocColors.NeonPurpleLight,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactIncidentCopyChip(
+                                    onCopyReport = {
+                                        buildAlertIncidentReport(
+                                            context = context,
+                                            alert = alert,
+                                            ackOperator = ackRec?.operator,
+                                            ackedAtMs = ackRec?.ackedAtMs
+                                        )
+                                    }
+                                )
+                                if (ackRec != null) {
+                                    val ackTime = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                                        .format(Date(ackRec.ackedAtMs))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(NocColors.NeonMint.copy(alpha = 0.2f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "✓ ${stringResource(R.string.alert_acked_badge)} • ${ackRec.operator} • $ackTime",
+                                            color = NocColors.NeonMint,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                } else if (alert.isDown) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            AckStore.markAck(context, alert.id)
+                                            ackRecords = AckStore.getAllAckRecords(context)
+                                        },
+                                        border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.65f)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(30.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.notif_action_ack),
+                                            color = NocColors.NeonPurpleLight,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
@@ -634,6 +644,9 @@ fun SettingsTab(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        GuardHealthSection()
+        Spacer(modifier = Modifier.height(12.dp))
+
         Text(
             text = stringResource(R.string.tab_settings),
             color = NocColors.TextPrimary,

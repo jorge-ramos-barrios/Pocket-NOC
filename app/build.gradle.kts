@@ -13,7 +13,7 @@ android {
         applicationId = "com.pocketnoc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 156
+        versionCode = 157
         versionName = "1.1"
     }
 
