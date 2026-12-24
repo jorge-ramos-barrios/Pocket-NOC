@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -16,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.pocketnoc.MainActivity
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.network.ConnectivityOutageStore
 import com.pocketnoc.network.WebhookQueue
 import com.pocketnoc.ui.wrapLanguageContext
 import kotlinx.coroutines.CancellationException
@@ -71,6 +74,7 @@ class GuardService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private fun renewWakeLock() {
         runCatching {
@@ -83,16 +87,41 @@ class GuardService : Service() {
         }
     }
 
+    private fun registerConnectivityWatcher() {
+        if (networkCallback != null) return
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (ConnectivityOutageStore.isOutageActive(applicationContext)) {
+                        scope.launch {
+                            delay(1500L)
+                            runCatching {
+                                renewWakeLock()
+                                MonitorEngine.runOnce(applicationContext)
+                                WebhookQueue.flushQueue(applicationContext)
+                            }
+                        }
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
         explicitStop = false
         renewWakeLock()
+        registerConnectivityWatcher()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         isRunning = true
         renewWakeLock()
+        registerConnectivityWatcher()
         GuardHeartbeatStore.recordHeartbeat(applicationContext)
         GuardWatchdogWorker.schedule(applicationContext, enabled = true)
 
@@ -166,6 +195,13 @@ class GuardService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        runCatching {
+            networkCallback?.let { cb ->
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
         scope.cancel()
         runCatching {
             if (wakeLock?.isHeld == true) {

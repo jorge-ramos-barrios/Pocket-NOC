@@ -12,7 +12,7 @@
     <string name="status_down">Down</string>
     <string name="status_downs">Down</string>
     <string name="status_checking">Checking</string>
-    <string name="status_unknown">Unknown</string>
+    <string name="status_unknown">Unverified</string>
     <string name="status_ready">READY</string>
     <string name="status_latency">Latency</string>
     <string name="filter_all">All</string>
@@ -483,4 +483,13 @@
     <string name="webhook_single_retry_ok">Webhook delivered</string>
     <string name="webhook_single_retry_fail">Retry failed; kept in failed list</string>
     <string name="webhook_deliveries_load_error">Could not read webhook delivery history</string>
+    <string name="conn_offline_title">Monitoring offline</string>
+    <string name="conn_offline_body">Device has no network connection. Nodes remain unverified until connectivity returns.</string>
+    <string name="conn_offline_no_internet_body">No internet access confirmed. Public nodes remain unverified; local/VPN nodes keep running.</string>
+    <string name="conn_offline_tag">Device offline</string>
+    <string name="conn_no_internet_tag">No internet access</string>
+    <string name="conn_restored_title">Connection restored</string>
+    <string name="conn_restored_body">Monitoring was offline for %1$s. Nodes were re-checked.</string>
+    <string name="conn_restored_body_down">Offline for %1$s. %2$d node(s) remain down.</string>
+    <string name="conn_restored_tag">Connectivity</string>
 </resources>

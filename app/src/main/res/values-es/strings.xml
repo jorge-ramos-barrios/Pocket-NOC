@@ -12,7 +12,7 @@
     <string name="status_down">Caído</string>
     <string name="status_downs">Caídos</string>
     <string name="status_checking">Verificando</string>
-    <string name="status_unknown">Sin datos</string>
+    <string name="status_unknown">Sin verificar</string>
     <string name="status_ready">LISTO</string>
     <string name="status_latency">Latencia</string>
     <string name="filter_all">Todos</string>
@@ -483,4 +483,13 @@
     <string name="webhook_single_retry_ok">Envío completado</string>
     <string name="webhook_single_retry_fail">El reintento falló; se conserva en fallidos</string>
     <string name="webhook_deliveries_load_error">No se pudo leer el historial de envíos de webhook</string>
+    <string name="conn_offline_title">Monitoreo sin conexión</string>
+    <string name="conn_offline_body">El dispositivo no tiene red. Los nodos quedan sin verificar hasta que vuelva la conexión.</string>
+    <string name="conn_offline_no_internet_body">Sin salida a internet confirmada. Los nodos públicos quedan sin verificar; los de red local/VPN siguen monitoreándose.</string>
+    <string name="conn_offline_tag">Sin conexión</string>
+    <string name="conn_no_internet_tag">Sin salida a internet</string>
+    <string name="conn_restored_title">Conexión restablecida</string>
+    <string name="conn_restored_body">El monitoreo estuvo sin conexión durante %1$s. Se volvieron a verificar los nodos.</string>
+    <string name="conn_restored_body_down">Sin conexión durante %1$s. %2$d nodo(s) siguen caídos.</string>
+    <string name="conn_restored_tag">Conectividad</string>
 </resources>
