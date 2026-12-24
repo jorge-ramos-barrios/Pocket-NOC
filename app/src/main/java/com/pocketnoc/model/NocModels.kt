@@ -61,7 +61,9 @@ data class AppSettings(
     val webhookUrl: String = "",
     val webhookChatId: String = "",
     val biometricLockEnabled: Boolean = false,
-    val failureThreshold: Int = 1
+    val failureThreshold: Int = 1,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val compactModeEnabled: Boolean = false
 )
 
 data class LocalNetworkInfo(
@@ -89,4 +91,10 @@ enum class WebhookProvider(val label: String) {
     SLACK("Slack"),
     TELEGRAM("Telegram"),
     GENERIC("JSON")
+}
+
+enum class ThemeMode {
+    DARK,
+    LIGHT,
+    SYSTEM
 }

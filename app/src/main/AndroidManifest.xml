@@ -23,14 +23,57 @@
         <receiver
             android:name=".widget.PocketNocWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_summary_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.pocketnoc.widget.ACTION_REFRESH" />
+                <action android:name="com.pocketnoc.widget.ACTION_NEXT_PROFILE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pocket_noc_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PocketNocCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.pocketnoc.widget.ACTION_REFRESH" />
+                <action android:name="com.pocketnoc.widget.ACTION_NEXT_PROFILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pocket_noc_compact_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PocketNocPinnedWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_pinned_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.pocketnoc.widget.ACTION_REFRESH" />
+                <action android:name="com.pocketnoc.widget.ACTION_NEXT_PROFILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pocket_noc_pinned_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PocketNocChartWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_chart_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.pocketnoc.widget.ACTION_REFRESH" />
+                <action android:name="com.pocketnoc.widget.ACTION_NEXT_PROFILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pocket_noc_chart_widget_info" />
         </receiver>
 
         <provider

@@ -41,7 +41,7 @@ fun Modifier.neonCardGlow(
     glowColor: Color,
     cornerRadius: Dp = 18.dp,
     glowAlpha: Float = 0.22f
-): Modifier = this.drawBehind {
+): Modifier = if (NocColors.isLightTheme || NocColors.isCompactMode) this else this.drawBehind {
     if (glowAlpha <= 0.01f) return@drawBehind
     val radiusPx = cornerRadius.toPx()
     val layers = listOf(

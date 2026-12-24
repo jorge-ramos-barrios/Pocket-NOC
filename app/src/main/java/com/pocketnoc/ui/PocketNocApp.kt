@@ -1,5 +1,13 @@
 package com.pocketnoc.ui
 
+import com.pocketnoc.model.ThemeMode
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.isSystemInDarkTheme
+import android.content.ContextWrapper
+import android.content.Context
+import android.app.Activity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -169,6 +177,31 @@ fun PocketNocApp(storage: NocStorage) {
 
     var isScanning by remember { mutableStateOf(false) }
     var isContinuousTicking by remember { mutableStateOf(false) }
+    val systemDark = isSystemInDarkTheme()
+    val useLightTheme = when (settings.themeMode) {
+        ThemeMode.LIGHT -> true
+        ThemeMode.DARK -> false
+        ThemeMode.SYSTEM -> !systemDark
+    }
+    NocColors.isLightTheme = useLightTheme
+    NocColors.isCompactMode = settings.compactModeEnabled
+
+    val hostView = LocalView.current
+    if (!hostView.isInEditMode) {
+        SideEffect {
+            var currentCtx: Context? = hostView.context
+            while (currentCtx is ContextWrapper && currentCtx !is Activity) {
+                currentCtx = currentCtx.baseContext
+            }
+            val window = (currentCtx as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, hostView)
+                controller.isAppearanceLightStatusBars = useLightTheme
+                controller.isAppearanceLightNavigationBars = useLightTheme
+            }
+        }
+    }
+
     var isAppInForeground by remember { mutableStateOf(true) }
     var isAppLocked by remember { mutableStateOf(settings.biometricLockEnabled) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -635,9 +668,13 @@ fun PocketNocApp(storage: NocStorage) {
                         activeProfileId = activeProfileId,
                         storage = storage,
                         onUpdateSettings = { updated ->
+                            val themeChanged = updated.themeMode != settings.themeMode
                             settings = updated
                             scope.launch(Dispatchers.IO) {
                                 storage.saveSettings(updated)
+                                if (themeChanged) {
+                                    PocketNocWidgetProvider.updateAllWidgets(context)
+                                }
                             }
                             runCatching {
                                 MonitorWorker.schedule(
@@ -1635,6 +1672,16 @@ private fun EndpointCard(
     onQuickTogglePause: () -> Unit,
     onQuickTogglePin: () -> Unit
 ) {
+    if (NocColors.isCompactMode) {
+        CompactEndpointRow(
+            endpoint = endpoint,
+            thresholds = thresholds,
+            failureThreshold = failureThreshold,
+            onClick = onClick
+        )
+        return
+    }
+
     val haptics = LocalHapticFeedback.current
     var showQuickMenu by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -2062,3 +2109,105 @@ private fun EndpointSparkline(
         }
     }
 }
+
+@Composable
+private fun CompactEndpointRow(
+    endpoint: Endpoint,
+    thresholds: LatencyThresholds,
+    failureThreshold: Int,
+    onClick: () -> Unit
+) {
+    val sev = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
+    val accent = when {
+        endpoint.isPaused -> NocColors.TextMuted
+        endpoint.status == ServiceStatus.DOWN || sev == HealthSeverity.CRITICAL -> NocColors.NeonRed
+        sev == HealthSeverity.WARNING -> NocColors.NeonAmber
+        endpoint.status == ServiceStatus.UP -> NocColors.NeonMint
+        else -> NocColors.TextSecondary
+    }
+    val metricText = when {
+        endpoint.isPaused -> stringResource(R.string.status_paused)
+        endpoint.status == ServiceStatus.DOWN -> stringResource(R.string.status_down)
+        endpoint.status == ServiceStatus.CHECKING -> "..."
+        else -> endpoint.latencyMs?.let { "${it} ms" } ?: "--"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = NocColors.SurfaceCard,
+        border = BorderStroke(1.dp, accent.copy(alpha = if (endpoint.isPaused) 0.35f else 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = endpoint.name,
+                            color = NocColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (!endpoint.isPaused && endpoint.status != ServiceStatus.DOWN && endpoint.consecutiveFailures > 0 && failureThreshold > 1) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(NocColors.NeonAmber.copy(alpha = 0.22f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.badge_retry_count, endpoint.consecutiveFailures, failureThreshold),
+                                    color = NocColors.NeonAmber,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "${endpoint.host}:${endpoint.port} • ${endpoint.checkType.name}",
+                        color = NocColors.TextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = metricText,
+                color = accent,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+

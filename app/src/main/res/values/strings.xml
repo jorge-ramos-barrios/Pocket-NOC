@@ -403,4 +403,28 @@
     <string name="backup_crypto_import_ok">Decrypted and imported %1$d nodes</string>
     <string name="backup_crypto_cancel">Cancel</string>
     <string name="backup_crypto_continue">Continue</string>
+    <string name="settings_appearance_title">Appearance &amp; Display</string>
+    <string name="settings_appearance_subtitle">Switch theme mode and compact card density</string>
+    <string name="settings_theme_label">Theme</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_compact_title">Compact / lightweight mode</string>
+    <string name="settings_compact_subtitle">Dense node rows without sparklines or glow effects</string>
+
+    <string name="widget_summary_label">Pocket NOC • Summary</string>
+    <string name="widget_compact_label">Pocket NOC • Uptime 2x2</string>
+    <string name="widget_pinned_label">Pocket NOC • Pinned Nodes</string>
+    <string name="widget_chart_label">Pocket NOC • Live Latency</string>
+    <string name="widget_availability_label">AVAILABILITY</string>
+    <string name="widget_live_latency_subtitle">Live latency</string>
+    <string name="widget_metric_avg">AVG</string>
+    <string name="widget_metric_mttr">MTTR</string>
+    <string name="widget_metric_uptime">UPTIME</string>
+    <string name="widget_empty_nodes">Add nodes in Pocket NOC to monitor them here</string>
+    <string name="widget_no_chart_data">Run a check to draw live latency</string>
+    <string name="widget_up_suffix">UP</string>
+    <string name="widget_offline_label">OFFLINE</string>
+    <string name="widget_pinned_badge">PIN</string>
+    <string name="widget_crit_badge">CRIT</string>
 </resources>

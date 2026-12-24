@@ -7,6 +7,7 @@ import com.pocketnoc.model.CheckRecord
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.ServiceStatus
+import com.pocketnoc.model.ThemeMode
 import com.pocketnoc.model.WebhookProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -165,6 +166,8 @@ class NocStorage(context: Context) {
             put("webhookChatId", settings.webhookChatId)
             put("biometricLockEnabled", settings.biometricLockEnabled)
             put("failureThreshold", settings.failureThreshold)
+            put("themeMode", settings.themeMode.name)
+            put("compactModeEnabled", settings.compactModeEnabled)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -191,7 +194,11 @@ class NocStorage(context: Context) {
                 webhookUrl = obj.optString("webhookUrl", ""),
                 webhookChatId = obj.optString("webhookChatId", ""),
                 biometricLockEnabled = obj.optBoolean("biometricLockEnabled", false),
-                failureThreshold = obj.optInt("failureThreshold", 1).coerceIn(1, 5)
+                failureThreshold = obj.optInt("failureThreshold", 1).coerceIn(1, 5),
+                themeMode = runCatching {
+                    ThemeMode.valueOf(obj.optString("themeMode", "DARK"))
+                }.getOrDefault(ThemeMode.DARK),
+                compactModeEnabled = obj.optBoolean("compactModeEnabled", false)
             )
         }.getOrDefault(AppSettings())
     }

@@ -403,4 +403,28 @@
     <string name="backup_crypto_import_ok">Descifrado: %1$d nodos importados</string>
     <string name="backup_crypto_cancel">Cancelar</string>
     <string name="backup_crypto_continue">Continuar</string>
+    <string name="settings_appearance_title">Apariencia y visualización</string>
+    <string name="settings_appearance_subtitle">Cambia el tema visual y la densidad de las tarjetas</string>
+    <string name="settings_theme_label">Tema</string>
+    <string name="settings_theme_dark">Oscuro</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_compact_title">Modo compacto / ligero</string>
+    <string name="settings_compact_subtitle">Tarjetas densas sin sparklines ni efectos neón</string>
+
+    <string name="widget_summary_label">Pocket NOC • Resumen</string>
+    <string name="widget_compact_label">Pocket NOC • Disponibilidad 2x2</string>
+    <string name="widget_pinned_label">Pocket NOC • Nodos fijados</string>
+    <string name="widget_chart_label">Pocket NOC • Latencia en vivo</string>
+    <string name="widget_availability_label">DISPONIBILIDAD</string>
+    <string name="widget_live_latency_subtitle">Latencia en vivo</string>
+    <string name="widget_metric_avg">PROM</string>
+    <string name="widget_metric_mttr">MTTR</string>
+    <string name="widget_metric_uptime">UPTIME</string>
+    <string name="widget_empty_nodes">Agrega nodos en Pocket NOC para verlos aquí</string>
+    <string name="widget_no_chart_data">Ejecuta un chequeo para dibujar la latencia</string>
+    <string name="widget_up_suffix">UP</string>
+    <string name="widget_offline_label">CAÍDO</string>
+    <string name="widget_pinned_badge">PIN</string>
+    <string name="widget_crit_badge">CRIT</string>
 </resources>
