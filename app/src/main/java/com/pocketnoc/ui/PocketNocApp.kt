@@ -116,6 +116,36 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.input.pointer.pointerInput
 
 private const val ALL_GROUPS_KEY = "__ALL__"
 
@@ -123,8 +153,7 @@ private enum class NavTab(val labelRes: Int, val icon: ImageVector) {
     MONITOR(R.string.tab_monitor, Icons.Outlined.ShowChart),
     TOOLS(R.string.tab_tools, Icons.Outlined.Build),
     HISTORY(R.string.tab_history, Icons.Outlined.History),
-    ALERTS(R.string.tab_alerts, Icons.Outlined.Notifications),
-    SETTINGS(R.string.tab_settings, Icons.Outlined.Settings)
+    ALERTS(R.string.tab_alerts, Icons.Outlined.Notifications)
 }
 
 private enum class StatusFilter {
@@ -172,6 +201,7 @@ fun PocketNocApp(storage: NocStorage) {
     }
 
     var currentTab by remember { mutableStateOf(NavTab.MONITOR) }
+    var showSettingsDrawer by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf(initialProfiles) }
     var activeProfileId by remember { mutableStateOf(initialActiveProfileId) }
     var endpoints by remember { mutableStateOf(initialEndpoints) }
@@ -498,6 +528,30 @@ fun PocketNocApp(storage: NocStorage) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+    val isHeavyVisualMode = !settings.compactModeEnabled
+    val shouldBlurBackdrop = isHeavyVisualMode && (showSettingsDrawer || selectedEndpointId != null)
+    val backdropBlurRadius by animateDpAsState(
+        targetValue = if (shouldBlurBackdrop) 14.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "backdrop_blur_radius"
+    )
+    val backdropModifier = if (backdropBlurRadius > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.fillMaxSize().blur(backdropBlurRadius)
+    } else {
+        Modifier.fillMaxSize()
+    }
+    val openSettingsDrawer = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        netInfo = safeNetInfo()
+        showSettingsDrawer = true
+    }
+
+    BackHandler(enabled = showSettingsDrawer) {
+        showSettingsDrawer = false
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = backdropModifier) {
     Scaffold(
         containerColor = NocColors.BgDark,
         bottomBar = {
@@ -507,7 +561,7 @@ fun PocketNocApp(storage: NocStorage) {
                 onSelectTab = { tab ->
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     currentTab = tab
-                    if (tab == NavTab.SETTINGS || tab == NavTab.TOOLS) {
+                    if (tab == NavTab.TOOLS) {
                         netInfo = safeNetInfo()
                     }
                     if (tab == NavTab.MONITOR) {
@@ -588,7 +642,8 @@ fun PocketNocApp(storage: NocStorage) {
                                 Notifier.cancelNodesNotifications(context, endpoints.map { it.id })
                             }
                             persistEndpoints(endpoints.map { it.copy(isPaused = !shouldResume) })
-                        }
+                        },
+                        onOpenSettings = openSettingsDrawer
                     )
 
                     NavTab.TOOLS -> ToolsTab(
@@ -626,75 +681,6 @@ fun PocketNocApp(storage: NocStorage) {
                             }
                         },
                         endpoints = endpoints
-                    )
-
-                    NavTab.SETTINGS -> SettingsTab(
-                        settings = settings,
-                        thresholds = thresholds,
-                        netInfo = netInfo,
-                        profiles = profiles,
-                        activeProfileId = activeProfileId,
-                        storage = storage,
-                        onUpdateSettings = { updated ->
-                            val themeChanged = updated.themeMode != settings.themeMode
-                            val continuousChanged = updated.continuousMonitoringEnabled != settings.continuousMonitoringEnabled
-                            settings = updated
-                            if (continuousChanged) {
-                                if (updated.continuousMonitoringEnabled) {
-                                    GuardService.start(context)
-                                } else {
-                                    GuardService.stop(context)
-                                }
-                            }
-                            scope.launch(Dispatchers.IO) {
-                                storage.saveSettings(updated)
-                                if (themeChanged) {
-                                    PocketNocWidgetProvider.updateAllWidgets(context)
-                                }
-                            }
-                            runCatching {
-                                MonitorWorker.schedule(
-                                    context = context,
-                                    enabled = updated.backgroundAlertsEnabled,
-                                    intervalMinutes = updated.backgroundIntervalMinutes
-                                )
-                            }
-                        },
-                        onUpdateThresholds = { updated ->
-                            thresholds = updated
-                            scope.launch(Dispatchers.IO) {
-                                storage.saveLatencyThresholds(context, updated)
-                            }
-                        },
-                        onImportEndpoints = { imported ->
-                            val merged = endpoints + imported
-                            persistEndpoints(merged)
-                        },
-                        onRestoreFullBackup = { restoredProfiles, restoredActiveId, restoredThresholds ->
-                            profiles = restoredProfiles
-                            val nextActive = restoredProfiles.find { it.id == restoredActiveId }
-                                ?: restoredProfiles.first()
-                            activeProfileId = nextActive.id
-                            selectedGroup = ALL_GROUPS_KEY
-                            selectedStatusFilter = StatusFilter.ALL
-                            searchQuery = ""
-                            if (restoredThresholds != null) {
-                                thresholds = restoredThresholds
-                            }
-                            scope.launch {
-                                val hydrated = withContext(Dispatchers.IO) {
-                                    val h = hydrateHistory(nextActive.endpoints)
-                                    storage.saveEndpoints(h)
-                                    storage.saveProfiles(context, restoredProfiles, nextActive.id)
-                                    if (restoredThresholds != null) {
-                                        storage.saveLatencyThresholds(context, restoredThresholds)
-                                    }
-                                    PocketNocWidgetProvider.updateAllWidgets(context)
-                                    h
-                                }
-                                endpoints = hydrated
-                            }
-                        }
                     )
                 }
             }
@@ -928,6 +914,215 @@ fun PocketNocApp(storage: NocStorage) {
             )
         }
     }
+        }
+
+        if (!showSettingsDrawer && selectedEndpointId == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(28.dp)
+                    .pointerInput(Unit) {
+                        var dragAccumulated = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragAccumulated = 0f },
+                            onDragEnd = { dragAccumulated = 0f },
+                            onDragCancel = { dragAccumulated = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                if (dragAmount > 0f) {
+                                    dragAccumulated += dragAmount
+                                    if (dragAccumulated > 48f) {
+                                        dragAccumulated = 0f
+                                        openSettingsDrawer()
+                                    }
+                                }
+                            }
+                        )
+                    }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSettingsDrawer,
+            enter = fadeIn(animationSpec = tween(200)),
+            exit = fadeOut(animationSpec = tween(180))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Color.Black.copy(
+                            alpha = if (isHeavyVisualMode) 0.42f else 0.62f
+                        )
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        showSettingsDrawer = false
+                    }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSettingsDrawer,
+            enter = slideInHorizontally(
+                initialOffsetX = { -it },
+                animationSpec = tween(durationMillis = 240)
+            ) + fadeIn(animationSpec = tween(180)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { -it },
+                animationSpec = tween(durationMillis = 200)
+            ) + fadeOut(animationSpec = tween(160)),
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                color = NocColors.BgDark,
+                border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.7f)),
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.74f)
+                    .widthIn(min = 270.dp, max = 360.dp)
+                    .pointerInput(Unit) {
+                        var closeDrag = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { closeDrag = 0f },
+                            onDragEnd = { closeDrag = 0f },
+                            onDragCancel = { closeDrag = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                if (dragAmount < 0f) {
+                                    closeDrag += -dragAmount
+                                    if (closeDrag > 72f) {
+                                        closeDrag = 0f
+                                        showSettingsDrawer = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PocketNocShieldLogo(
+                                size = 24.dp,
+                                isScanning = isScanning || (settings.continuousMonitoringEnabled && isAppInForeground)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.tab_settings),
+                                color = NocColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showSettingsDrawer = false
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                tint = NocColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = NocColors.BorderSubtle.copy(alpha = 0.55f))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        SettingsTab(
+                        settings = settings,
+                        thresholds = thresholds,
+                        netInfo = netInfo,
+                        profiles = profiles,
+                        activeProfileId = activeProfileId,
+                        storage = storage,
+                        onUpdateSettings = { updated ->
+                            val themeChanged = updated.themeMode != settings.themeMode
+                            val continuousChanged = updated.continuousMonitoringEnabled != settings.continuousMonitoringEnabled
+                            settings = updated
+                            if (continuousChanged) {
+                                if (updated.continuousMonitoringEnabled) {
+                                    GuardService.start(context)
+                                } else {
+                                    GuardService.stop(context)
+                                }
+                            }
+                            scope.launch(Dispatchers.IO) {
+                                storage.saveSettings(updated)
+                                if (themeChanged) {
+                                    PocketNocWidgetProvider.updateAllWidgets(context)
+                                }
+                            }
+                            runCatching {
+                                MonitorWorker.schedule(
+                                    context = context,
+                                    enabled = updated.backgroundAlertsEnabled,
+                                    intervalMinutes = updated.backgroundIntervalMinutes
+                                )
+                            }
+                        },
+                        onUpdateThresholds = { updated ->
+                            thresholds = updated
+                            scope.launch(Dispatchers.IO) {
+                                storage.saveLatencyThresholds(context, updated)
+                            }
+                        },
+                        onImportEndpoints = { imported ->
+                            val merged = endpoints + imported
+                            persistEndpoints(merged)
+                        },
+                        onRestoreFullBackup = { restoredProfiles, restoredActiveId, restoredThresholds ->
+                            profiles = restoredProfiles
+                            val nextActive = restoredProfiles.find { it.id == restoredActiveId }
+                                ?: restoredProfiles.first()
+                            activeProfileId = nextActive.id
+                            selectedGroup = ALL_GROUPS_KEY
+                            selectedStatusFilter = StatusFilter.ALL
+                            searchQuery = ""
+                            if (restoredThresholds != null) {
+                                thresholds = restoredThresholds
+                            }
+                            scope.launch {
+                                val hydrated = withContext(Dispatchers.IO) {
+                                    val h = hydrateHistory(nextActive.endpoints)
+                                    storage.saveEndpoints(h)
+                                    storage.saveProfiles(context, restoredProfiles, nextActive.id)
+                                    if (restoredThresholds != null) {
+                                        storage.saveLatencyThresholds(context, restoredThresholds)
+                                    }
+                                    PocketNocWidgetProvider.updateAllWidgets(context)
+                                    h
+                                }
+                                endpoints = hydrated
+                            }
+                        }
+                    )
+                    }
+                }
+            }
+        }
+    }
 
     if (isAppLocked) {
         BiometricLockOverlay(
@@ -1069,7 +1264,8 @@ private fun MonitorTabContent(
     onQuickCheck: (Endpoint) -> Unit,
     onQuickTogglePause: (Endpoint) -> Unit,
     onQuickTogglePin: (Endpoint) -> Unit,
-    onTogglePauseAll: () -> Unit
+    onTogglePauseAll: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val pullState = rememberPullToRefreshState()
@@ -1152,7 +1348,14 @@ private fun MonitorTabContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PocketNocShieldLogo(size = 34.dp, isScanning = isScanning || isContinuousActive)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onOpenSettings() }
+                        .padding(2.dp)
+                ) {
+                    PocketNocShieldLogo(size = 34.dp, isScanning = isScanning || isContinuousActive)
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.app_name),
