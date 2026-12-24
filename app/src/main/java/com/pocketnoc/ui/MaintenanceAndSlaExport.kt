@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.data.NocDb
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.data.loadLatencySamples
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.ServiceStatus
