@@ -72,21 +72,27 @@ class GuardService : Service() {
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
+    private fun renewWakeLock() {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val lock = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocketnoc:guard").apply {
+                setReferenceCounted(false)
+                wakeLock = this
+            }
+            lock.acquire(12L * 60L * 60L * 1000L)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
         explicitStop = false
-        runCatching {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocketnoc:guard").apply {
-                setReferenceCounted(false)
-                acquire(12L * 60L * 60L * 1000L)
-            }
-        }
+        renewWakeLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         isRunning = true
+        renewWakeLock()
         GuardHeartbeatStore.recordHeartbeat(applicationContext)
         GuardWatchdogWorker.schedule(applicationContext, enabled = true)
 
@@ -138,6 +144,7 @@ class GuardService : Service() {
         if (job == null) {
             job = scope.launch {
                 while (isActive) {
+                    renewWakeLock()
                     GuardHeartbeatStore.recordHeartbeat(applicationContext)
                     try {
                         MonitorEngine.runOnce(applicationContext)

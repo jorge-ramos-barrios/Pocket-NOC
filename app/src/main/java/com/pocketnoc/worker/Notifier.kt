@@ -71,6 +71,12 @@ object AckStore {
         resolvePendingByAlertId(appCtx, alertId)
     }
 
+    fun getAllAckRecords(context: Context): Map<String, AckRecord> {
+        val appCtx = context.applicationContext
+        val ids = getAllAcked(appCtx).keys
+        return ids.mapNotNull { id -> getAckRecord(appCtx, id)?.let { id to it } }.toMap()
+    }
+
     fun getAllAcked(context: Context): Map<String, Long> {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return prefs.all.mapNotNull { (k, v) ->
@@ -278,10 +284,11 @@ object Notifier {
         body: String,
         alertId: String? = null,
         critical: Boolean = false,
-        isPinned: Boolean = false
+        isPinned: Boolean = false,
+        bypassQuietHours: Boolean = false
     ): Boolean {
         val appCtx = context.applicationContext
-        if (isSuppressedByQuietHours(appCtx, isPinned)) return false
+        if (!bypassQuietHours && isSuppressedByQuietHours(appCtx, isPinned)) return false
         if (!hasNotificationPermission(appCtx)) return false
 
         return runCatching {
@@ -402,7 +409,8 @@ object Notifier {
             title = localizedCtx.getString(R.string.guard_stopped_title),
             body = localizedCtx.getString(R.string.guard_stopped_body),
             critical = false,
-            isPinned = false
+            isPinned = false,
+            bypassQuietHours = true
         )
     }
 

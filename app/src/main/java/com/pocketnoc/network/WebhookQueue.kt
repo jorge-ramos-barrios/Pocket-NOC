@@ -33,10 +33,12 @@ data class QueuedWebhook(
 )
 
 data class WebhookFailureLog(
+    val id: String,
     val timestamp: String,
     val endpointName: String,
     val error: String,
-    val attempts: Int
+    val attempts: Int,
+    val alert: AlertEvent? = null
 )
 
 object WebhookQueue {
@@ -81,6 +83,7 @@ object WebhookQueue {
         val clean = raw.orEmpty()
             .replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "[redacted]")
             .replace(Regex("bot\\d+:[A-Za-z0-9_-]+"), "[redacted]")
+            .replace(Regex("Bearer\\s+\\S+", RegexOption.IGNORE_CASE), "[redacted]")
             .trim()
         return clean.ifEmpty { "Delivery failed" }.take(80)
     }
@@ -95,7 +98,14 @@ object WebhookQueue {
         }
         val appCtx = context.applicationContext
         if (!hasActiveNetwork(appCtx)) {
-            enqueueInternal(appCtx, alert, attempts = 0, lastAttemptAtMs = 0L, error = "No network", logFailure = false)
+            enqueueInternal(
+                appCtx = appCtx,
+                alert = alert,
+                attempts = 0,
+                lastAttemptAtMs = 0L,
+                error = "No network",
+                logFailure = false
+            )
             return WebhookSendResult(false, error = "No network")
         }
 
@@ -141,34 +151,66 @@ object WebhookQueue {
         val trimmed = current.takeLast(MAX_QUEUE_SIZE)
         saveQueueLocked(appCtx, trimmed)
         if (logFailure) {
-            appendFailureLogLocked(appCtx, alert.endpointName, sanitizeError(error), attempts)
+            upsertFailureLogLocked(appCtx, alert, sanitizeError(error), attempts)
         }
         scheduleNextRetryLocked(appCtx, trimmed, now)
     }
 
-    suspend fun flushQueue(context: Context, forceImmediate: Boolean = false): Boolean = queueMutex.withLock {
+    suspend fun flushQueue(
+        context: Context,
+        forceImmediate: Boolean = false,
+        includeFailed: Boolean = false
+    ): Boolean = queueMutex.withLock {
         val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
         val loaded = loadQueueLocked(appCtx)
-        val activeItems = loaded.filter { now - it.createdAtMs < MAX_RETENTION_MS }
+        val expiredItems = loaded.filter { now - it.createdAtMs >= MAX_RETENTION_MS }
+        val activeItems = loaded.filter { now - it.createdAtMs < MAX_RETENTION_MS }.toMutableList()
 
-        if (activeItems.size != loaded.size) {
+        if (expiredItems.isNotEmpty()) {
+            expiredItems.forEach { expired ->
+                upsertFailureLogLocked(appCtx, expired.alert, sanitizeError(expired.lastError), expired.attempts)
+            }
             saveQueueLocked(appCtx, activeItems)
         }
+
+        if (includeFailed) {
+            val existingAlertIds = activeItems.map { it.alert.id }.toMutableSet()
+            loadFailureLogsLocked(appCtx).forEach { log ->
+                val savedAlert = log.alert ?: return@forEach
+                if (existingAlertIds.add(savedAlert.id)) {
+                    activeItems.add(
+                        QueuedWebhook(
+                            id = UUID.randomUUID().toString(),
+                            alert = savedAlert,
+                            attempts = log.attempts,
+                            lastError = sanitizeError(log.error),
+                            createdAtMs = now,
+                            lastAttemptAtMs = 0L
+                        )
+                    )
+                }
+            }
+        }
+
         if (activeItems.isEmpty()) return@withLock true
 
         val settings = NocStorage(appCtx).loadSettings()
         if (!settings.webhookEnabled) return@withLock true
 
         if (!hasActiveNetwork(appCtx)) {
+            saveQueueLocked(appCtx, activeItems.takeLast(MAX_QUEUE_SIZE))
             scheduleNextRetryLocked(appCtx, activeItems, now)
             return@withLock false
         }
 
         val remaining = mutableListOf<QueuedWebhook>()
+        val deliveredAlertIds = mutableSetOf<String>()
+
         activeItems.forEach { item ->
             val checkNow = System.currentTimeMillis()
-            if (checkNow - item.createdAtMs >= MAX_RETENTION_MS) {
+            if (!includeFailed && checkNow - item.createdAtMs >= MAX_RETENTION_MS) {
+                upsertFailureLogLocked(appCtx, item.alert, sanitizeError(item.lastError), item.attempts)
                 return@forEach
             }
             val requiredDelay = backoffMsForAttempts(item.attempts)
@@ -184,13 +226,15 @@ object WebhookQueue {
             }
 
             val res = WebhookNotifier.sendAlert(settings, item.alert)
-            if (!res.success) {
+            if (res.success) {
+                deliveredAlertIds.add(item.alert.id)
+            } else {
                 val afterNow = System.currentTimeMillis()
                 val stillOnline = hasActiveNetwork(appCtx)
                 if (stillOnline) {
                     val nextAttempts = item.attempts + 1
                     val errMsg = sanitizeError(res.error)
-                    appendFailureLogLocked(appCtx, item.alert.endpointName, errMsg, nextAttempts)
+                    upsertFailureLogLocked(appCtx, item.alert, errMsg, nextAttempts)
                     if (afterNow - item.createdAtMs < MAX_RETENTION_MS) {
                         remaining.add(
                             item.copy(
@@ -208,11 +252,16 @@ object WebhookQueue {
             }
         }
 
-        saveQueueLocked(appCtx, remaining)
-        if (remaining.isNotEmpty()) {
-            scheduleNextRetryLocked(appCtx, remaining, System.currentTimeMillis())
+        if (deliveredAlertIds.isNotEmpty()) {
+            removeFailureLogsByAlertIdsLocked(appCtx, deliveredAlertIds)
         }
-        remaining.isEmpty()
+
+        val trimmedRemaining = remaining.takeLast(MAX_QUEUE_SIZE)
+        saveQueueLocked(appCtx, trimmedRemaining)
+        if (trimmedRemaining.isNotEmpty()) {
+            scheduleNextRetryLocked(appCtx, trimmedRemaining, System.currentTimeMillis())
+        }
+        trimmedRemaining.isEmpty()
     }
 
     fun scheduleRetryIfPending(context: Context) {
@@ -231,26 +280,8 @@ object WebhookQueue {
 
     fun getPendingCount(context: Context): Int = getPendingItems(context).size
 
-    fun getFailureLogs(context: Context): List<WebhookFailureLog> = synchronized(prefsLock) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_FAILURES, null) ?: return emptyList()
-        runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    add(
-                        WebhookFailureLog(
-                            timestamp = o.optString("timestamp", ""),
-                            endpointName = o.optString("endpointName", ""),
-                            error = sanitizeError(o.optString("error", "")),
-                            attempts = o.optInt("attempts", 1)
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    fun getFailureLogs(context: Context): List<WebhookFailureLog> =
+        loadFailureLogsLocked(context.applicationContext)
 
     suspend fun clearQueueAndLogs(context: Context) = queueMutex.withLock {
         val appCtx = context.applicationContext
@@ -292,6 +323,24 @@ object WebhookQueue {
         }
     }
 
+    private fun alertToJson(alert: AlertEvent): JSONObject = JSONObject().apply {
+        put("id", alert.id)
+        put("endpointName", alert.endpointName)
+        put("hostInfo", alert.hostInfo)
+        put("message", alert.message)
+        put("timestamp", alert.timestamp)
+        put("isDown", alert.isDown)
+    }
+
+    private fun jsonToAlert(a: JSONObject): AlertEvent = AlertEvent(
+        id = a.optString("id", UUID.randomUUID().toString()),
+        endpointName = a.optString("endpointName", ""),
+        hostInfo = a.optString("hostInfo", ""),
+        message = a.optString("message", ""),
+        timestamp = a.optString("timestamp", ""),
+        isDown = a.optBoolean("isDown", true)
+    )
+
     private fun loadQueueLocked(context: Context): List<QueuedWebhook> = synchronized(prefsLock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
@@ -300,18 +349,10 @@ object WebhookQueue {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    val a = o.getJSONObject("alert")
                     add(
                         QueuedWebhook(
                             id = o.optString("id", UUID.randomUUID().toString()),
-                            alert = AlertEvent(
-                                id = a.optString("id", UUID.randomUUID().toString()),
-                                endpointName = a.optString("endpointName", ""),
-                                hostInfo = a.optString("hostInfo", ""),
-                                message = a.optString("message", ""),
-                                timestamp = a.optString("timestamp", ""),
-                                isDown = a.optBoolean("isDown", true)
-                            ),
+                            alert = jsonToAlert(o.getJSONObject("alert")),
                             attempts = o.optInt("attempts", 0),
                             lastError = sanitizeError(o.optString("lastError", "")),
                             createdAtMs = o.optLong("createdAtMs", 0L),
@@ -333,17 +374,7 @@ object WebhookQueue {
                     put("lastError", sanitizeError(item.lastError))
                     put("createdAtMs", item.createdAtMs)
                     put("lastAttemptAtMs", item.lastAttemptAtMs)
-                    put(
-                        "alert",
-                        JSONObject().apply {
-                            put("id", item.alert.id)
-                            put("endpointName", item.alert.endpointName)
-                            put("hostInfo", item.alert.hostInfo)
-                            put("message", item.alert.message)
-                            put("timestamp", item.alert.timestamp)
-                            put("isDown", item.alert.isDown)
-                        }
-                    )
+                    put("alert", alertToJson(item.alert))
                 }
             )
         }
@@ -353,18 +384,41 @@ object WebhookQueue {
             .apply()
     }
 
-    private fun appendFailureLogLocked(context: Context, endpointName: String, error: String, attempts: Int) = synchronized(prefsLock) {
-        val nowStr = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
-        val updated = (listOf(WebhookFailureLog(nowStr, endpointName, sanitizeError(error), attempts)) + getFailureLogs(context))
-            .take(MAX_LOG_SIZE)
+    private fun loadFailureLogsLocked(context: Context): List<WebhookFailureLog> = synchronized(prefsLock) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_FAILURES, null) ?: return emptyList()
+        runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val alertObj = o.optJSONObject("alert")
+                    add(
+                        WebhookFailureLog(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            timestamp = o.optString("timestamp", ""),
+                            endpointName = o.optString("endpointName", ""),
+                            error = sanitizeError(o.optString("error", "")),
+                            attempts = o.optInt("attempts", 1),
+                            alert = alertObj?.let { jsonToAlert(it) }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveFailureLogsLocked(context: Context, logs: List<WebhookFailureLog>) = synchronized(prefsLock) {
         val arr = JSONArray()
-        updated.forEach { log ->
+        logs.take(MAX_LOG_SIZE).forEach { log ->
             arr.put(
                 JSONObject().apply {
+                    put("id", log.id)
                     put("timestamp", log.timestamp)
                     put("endpointName", log.endpointName)
-                    put("error", log.error)
+                    put("error", sanitizeError(log.error))
                     put("attempts", log.attempts)
+                    log.alert?.let { put("alert", alertToJson(it)) }
                 }
             )
         }
@@ -372,6 +426,33 @@ object WebhookQueue {
             .edit()
             .putString(KEY_FAILURES, arr.toString())
             .apply()
+    }
+
+    private fun upsertFailureLogLocked(
+        context: Context,
+        alert: AlertEvent,
+        error: String,
+        attempts: Int
+    ) = synchronized(prefsLock) {
+        val nowStr = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
+        val existing = loadFailureLogsLocked(context).filterNot { it.alert?.id == alert.id }
+        val entry = WebhookFailureLog(
+            id = alert.id,
+            timestamp = nowStr,
+            endpointName = alert.endpointName,
+            error = sanitizeError(error),
+            attempts = attempts.coerceAtLeast(1),
+            alert = alert
+        )
+        saveFailureLogsLocked(context, listOf(entry) + existing)
+    }
+
+    private fun removeFailureLogsByAlertIdsLocked(
+        context: Context,
+        alertIds: Set<String>
+    ) = synchronized(prefsLock) {
+        val filtered = loadFailureLogsLocked(context).filterNot { it.alert?.id in alertIds || it.id in alertIds }
+        saveFailureLogsLocked(context, filtered)
     }
 }
 
@@ -381,7 +462,7 @@ class WebhookRetryWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        WebhookQueue.flushQueue(applicationContext, forceImmediate = false)
+        WebhookQueue.flushQueue(applicationContext, forceImmediate = false, includeFailed = false)
         return Result.success()
     }
 }

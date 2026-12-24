@@ -1,5 +1,6 @@
 package com.pocketnoc.ui
 
+import com.pocketnoc.worker.AckRecord
 import com.pocketnoc.worker.AckStore
 import com.pocketnoc.model.ThemeMode
 import androidx.compose.material.icons.outlined.Palette
@@ -372,7 +373,17 @@ fun AlertsTab(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var ackedIds by remember(alerts) { mutableStateOf(AckStore.getAllAcked(context).keys) }
+    var ackRecords by remember(alerts) { mutableStateOf(AckStore.getAllAckRecords(context)) }
+    val alertsLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(alertsLifecycleOwner, alerts) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ackRecords = AckStore.getAllAckRecords(context)
+            }
+        }
+        alertsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { alertsLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val alertsOpsMetrics = remember(endpoints, alerts) { OpsMetricsCalculator.compute(endpoints, alerts) }
     Column(
         modifier = Modifier
@@ -402,7 +413,7 @@ fun AlertsTab(
                 TextButton(onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     AckStore.clearAll(context)
-                    ackedIds = emptySet()
+                    ackRecords = emptyMap()
                     onClearAlerts()
                 }) {
                     Icon(
@@ -472,15 +483,17 @@ fun AlertsTab(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
-                            val isAcked = alert.id in ackedIds
-                            if (isAcked || alert.isDown) {
+                            val ackRec = ackRecords[alert.id]
+                            if (ackRec != null || alert.isDown) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (isAcked) {
+                                    if (ackRec != null) {
+                                        val ackTime = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                                            .format(Date(ackRec.ackedAtMs))
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
@@ -488,7 +501,7 @@ fun AlertsTab(
                                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                                         ) {
                                             Text(
-                                                text = "✓ " + stringResource(R.string.alert_acked_badge),
+                                                text = "✓ ${stringResource(R.string.alert_acked_badge)} • ${ackRec.operator} • $ackTime",
                                                 color = NocColors.NeonMint,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp,
@@ -500,7 +513,7 @@ fun AlertsTab(
                                             onClick = {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 AckStore.markAck(context, alert.id)
-                                                ackedIds = ackedIds + alert.id
+                                                ackRecords = AckStore.getAllAckRecords(context)
                                             },
                                             border = BorderStroke(1.dp, NocColors.NeonPurpleLight.copy(alpha = 0.65f)),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
