@@ -457,4 +457,20 @@
     <string name="webhook_queue_clear">Limpiar cola</string>
     <string name="webhook_failures_title">Fallos recientes de envío</string>
     <string name="check_type_icmp">ICMP (Ping)</string>
+    <string name="settings_operator_name_label">Nombre del operador</string>
+    <string name="settings_operator_name_hint">ej. Jorge (se guarda al reconocer)</string>
+    <string name="ack_default_operator">Operador</string>
+
+    <string name="settings_dnd_title">Saltar No molestar (DND)</string>
+    <string name="settings_dnd_granted">Autorizado — las alertas críticas pueden saltar No molestar (las horas de silencio tienen prioridad)</string>
+    <string name="settings_dnd_missing">Autoriza para que las alarmas críticas suenen durante No molestar de Android</string>
+    <string name="settings_dnd_action_grant">Autorizar No molestar</string>
+    <string name="settings_dnd_action_manage">Gestionar No molestar</string>
+    <string name="notif_critical_channel_dnd_name">Alertas críticas NOC (Salta No molestar)</string>
+
+    <string name="webhook_queue_retry">Reintentar</string>
+    <string name="webhook_queue_retrying">Reintentando...</string>
+    <string name="webhook_pending_items_title">Envíos pendientes</string>
+    <string name="webhook_retry_done_ok">Webhooks pendientes enviados</string>
+    <string name="webhook_retry_done_partial">Quedan %1$d webhook(s) pendientes</string>
 </resources>

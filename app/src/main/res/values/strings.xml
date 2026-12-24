@@ -457,4 +457,20 @@
     <string name="webhook_queue_clear">Clear queue</string>
     <string name="webhook_failures_title">Recent delivery failures</string>
     <string name="check_type_icmp">ICMP (Ping)</string>
+    <string name="settings_operator_name_label">Operator name</string>
+    <string name="settings_operator_name_hint">e.g., Jorge (saved on ACK)</string>
+    <string name="ack_default_operator">Operator</string>
+
+    <string name="settings_dnd_title">Do Not Disturb bypass</string>
+    <string name="settings_dnd_granted">Authorized — critical alerts can bypass system DND (Quiet Hours take priority)</string>
+    <string name="settings_dnd_missing">Authorize so critical alarms can sound during Android Do Not Disturb</string>
+    <string name="settings_dnd_action_grant">Authorize DND</string>
+    <string name="settings_dnd_action_manage">Manage DND</string>
+    <string name="notif_critical_channel_dnd_name">Critical NOC Alerts (Bypass DND)</string>
+
+    <string name="webhook_queue_retry">Retry</string>
+    <string name="webhook_queue_retrying">Retrying...</string>
+    <string name="webhook_pending_items_title">Pending deliveries</string>
+    <string name="webhook_retry_done_ok">Pending webhooks delivered</string>
+    <string name="webhook_retry_done_partial">%1$d webhook(s) still pending</string>
 </resources>

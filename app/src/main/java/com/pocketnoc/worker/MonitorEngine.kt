@@ -16,7 +16,6 @@ import com.pocketnoc.model.HealthSeverity
 import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.evaluateSeverity
-import com.pocketnoc.model.isWithinQuietHours
 import com.pocketnoc.network.NetworkMonitor
 import com.pocketnoc.network.WebhookQueue
 import com.pocketnoc.ui.wrapLanguageContext
@@ -49,13 +48,24 @@ object MonitorEngine {
             defaultHomeName = ctx.getString(R.string.profile_default_home),
             defaultTestsName = ctx.getString(R.string.profile_default_tests)
         )
-        if (profiles.all { p -> p.endpoints.none { !it.isPaused } }) return@withLock
+
+        val activeNodeIds = profiles
+            .flatMap { it.endpoints }
+            .filterNot { it.isPaused }
+            .map { it.id }
+            .toSet()
+        AckStore.prunePendingForActiveNodes(appCtx, activeNodeIds)
+
+        if (activeNodeIds.isEmpty()) {
+            Notifier.remindPendingCriticalAlerts(appCtx)
+            WebhookQueue.flushQueue(appCtx)
+            return@withLock
+        }
 
         val activeId = storage.getActiveProfileId(appCtx)
         val alerts = storage.loadAlerts().toMutableList()
         val sampleDao = NocDb.get(appCtx).samples()
         val limit = Semaphore(6)
-        val quiet = isWithinQuietHours(settings)
 
         val updatedProfiles = profiles.map { profile ->
             val before = storage.hydrateEndpointsHistory(appCtx, profile.endpoints)
@@ -107,7 +117,6 @@ object MonitorEngine {
                         maxSamples = 200
                     )
 
-                    val loud = !quiet || (settings.quietAllowPinned && new.isPinned)
                     val node = "[${profile.name}] ${new.name}"
                     val target = "${new.host}:${new.port}"
                     val down = old.status != ServiceStatus.DOWN && new.status == ServiceStatus.DOWN
@@ -142,57 +151,63 @@ object MonitorEngine {
                         )
                         val notifBody = "$target • $msg"
                         if (down) {
+                            val shown = Notifier.show(
+                                context = appCtx,
+                                id = notifId,
+                                title = notifTitle,
+                                body = notifBody,
+                                alertId = event.id,
+                                critical = true,
+                                isPinned = new.isPinned
+                            )
                             AckStore.registerPendingCritical(
                                 context = appCtx,
                                 alertId = event.id,
                                 nodeKey = new.id,
                                 notifId = notifId,
                                 title = notifTitle,
-                                body = notifBody
+                                body = notifBody,
+                                isPinned = new.isPinned,
+                                notifiedAtMs = if (shown) nowMs else 0L
                             )
+                        } else {
+                            AckStore.resolvePendingByNodeKey(appCtx, new.id)
                             Notifier.show(
                                 context = appCtx,
                                 id = notifId,
                                 title = notifTitle,
                                 body = notifBody,
-                                alertId = event.id,
-                                critical = true
+                                alertId = null,
+                                critical = false,
+                                isPinned = new.isPinned
                             )
-                        } else {
-                            AckStore.resolvePendingByNodeKey(appCtx, new.id)
-                            if (loud) {
-                                Notifier.show(
-                                    context = appCtx,
-                                    id = notifId,
-                                    title = notifTitle,
-                                    body = notifBody,
-                                    alertId = null,
-                                    critical = false
-                                )
-                            }
                         }
                     }
 
                     val days = new.sslDaysRemaining
                     val oldDays = old.sslDaysRemaining
-                    if (loud && days != null && days <= 14L && (oldDays == null || oldDays > 14L)) {
+                    if (days != null && days <= 14L && (oldDays == null || oldDays > 14L)) {
                         Notifier.show(
                             context = appCtx,
                             id = "ssl_${new.id}".hashCode(),
                             title = ctx.getString(R.string.notif_ssl_expiring_title, node),
-                            body = ctx.getString(R.string.notif_ssl_expiring_body, days.toInt())
+                            body = ctx.getString(R.string.notif_ssl_expiring_body, days.toInt()),
+                            critical = false,
+                            isPinned = new.isPinned
                         )
                     }
 
                     val slowNow = new.status == ServiceStatus.UP &&
                         evaluateSeverity(new.status, new.latencyMs, thresholds) == HealthSeverity.CRITICAL &&
                         evaluateSeverity(old.status, old.latencyMs, thresholds) != HealthSeverity.CRITICAL
-                    if (loud && slowNow) {
+                    if (slowNow) {
                         Notifier.show(
                             context = appCtx,
                             id = "lat_${new.id}".hashCode(),
                             title = ctx.getString(R.string.notif_latency_crit_title, node),
-                            body = ctx.getString(R.string.notif_latency_crit_body, (new.latencyMs ?: 0L).toInt())
+                            body = ctx.getString(R.string.notif_latency_crit_body, (new.latencyMs ?: 0L).toInt()),
+                            critical = false,
+                            isPinned = new.isPinned
                         )
                     }
                 }

@@ -63,7 +63,8 @@ data class AppSettings(
     val biometricLockEnabled: Boolean = false,
     val failureThreshold: Int = 1,
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val compactModeEnabled: Boolean = false
+    val compactModeEnabled: Boolean = false,
+    val operatorName: String = ""
 )
 
 data class LocalNetworkInfo(

@@ -168,6 +168,7 @@ class NocStorage(context: Context) {
             put("failureThreshold", settings.failureThreshold)
             put("themeMode", settings.themeMode.name)
             put("compactModeEnabled", settings.compactModeEnabled)
+            put("operatorName", settings.operatorName)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -198,7 +199,8 @@ class NocStorage(context: Context) {
                 themeMode = runCatching {
                     ThemeMode.valueOf(obj.optString("themeMode", "DARK"))
                 }.getOrDefault(ThemeMode.DARK),
-                compactModeEnabled = obj.optBoolean("compactModeEnabled", false)
+                compactModeEnabled = obj.optBoolean("compactModeEnabled", false),
+                operatorName = obj.optString("operatorName", "")
             )
         }.getOrDefault(AppSettings())
     }

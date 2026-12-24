@@ -1,5 +1,6 @@
 package com.pocketnoc.ui
 
+import com.pocketnoc.worker.Notifier
 import com.pocketnoc.worker.MonitorEngine
 import com.pocketnoc.worker.GuardService
 import androidx.core.content.ContextCompat
@@ -572,13 +573,20 @@ fun PocketNocApp(storage: NocStorage) {
                         onEndpointClick = { selectedEndpointId = it.id },
                         onQuickCheck = { runSingleCheck(it.id) },
                         onQuickTogglePause = { ep ->
-                            persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPaused = !it.isPaused) else it })
+                            val nextPaused = !ep.isPaused
+                            if (nextPaused) {
+                                Notifier.cancelNodeNotifications(context, ep.id)
+                            }
+                            persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPaused = nextPaused) else it })
                         },
                         onQuickTogglePin = { ep ->
                             persistEndpoints(endpoints.map { if (it.id == ep.id) it.copy(isPinned = !it.isPinned) else it })
                         },
                         onTogglePauseAll = {
                             val shouldResume = endpoints.all { it.isPaused }
+                            if (!shouldResume) {
+                                Notifier.cancelNodesNotifications(context, endpoints.map { it.id })
+                            }
                             persistEndpoints(endpoints.map { it.copy(isPaused = !shouldResume) })
                         }
                     )
@@ -839,6 +847,7 @@ fun PocketNocApp(storage: NocStorage) {
                                 scope.launch {
                                     val hydrated = withContext(Dispatchers.IO) {
                                         val h = hydrateHistory(nextActive.endpoints)
+                                        Notifier.cancelNodesNotifications(context, pendingDelete.endpoints.map { it.id })
                                         storage.saveEndpoints(h)
                                         storage.saveProfiles(context, remaining, nextActive.id)
                                         PocketNocWidgetProvider.updateAllWidgets(context)
@@ -896,8 +905,12 @@ fun PocketNocApp(storage: NocStorage) {
                     editingEndpointId = activeDetail.id
                 },
                 onTogglePause = {
+                    val nextPaused = !activeDetail.isPaused
+                    if (nextPaused) {
+                        Notifier.cancelNodeNotifications(context, activeDetail.id)
+                    }
                     val toggled = endpoints.map { ep ->
-                        if (ep.id == activeDetail.id) ep.copy(isPaused = !ep.isPaused) else ep
+                        if (ep.id == activeDetail.id) ep.copy(isPaused = nextPaused) else ep
                     }
                     persistEndpoints(toggled)
                 },
@@ -908,6 +921,7 @@ fun PocketNocApp(storage: NocStorage) {
                     persistEndpoints(toggled)
                 },
                 onDelete = {
+                    Notifier.cancelNodeNotifications(context, activeDetail.id)
                     persistEndpoints(endpoints.filterNot { it.id == activeDetail.id })
                     selectedEndpointId = null
                 }

@@ -16,6 +16,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.pocketnoc.MainActivity
 import com.pocketnoc.R
+import com.pocketnoc.data.NocStorage
+import com.pocketnoc.model.isWithinQuietHours
 import com.pocketnoc.ui.wrapLanguageContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,7 +35,9 @@ data class PendingCriticalAlert(
     val title: String,
     val body: String,
     val createdAtMs: Long,
-    val lastRemindedAtMs: Long
+    val lastRemindedAtMs: Long,
+    val isPinned: Boolean = false,
+    val notifiedAtMs: Long = 0L
 )
 
 object AckStore {
@@ -42,44 +46,59 @@ object AckStore {
     private const val PENDING_PREFS = "pocket_noc_critical_pending"
     private const val KEY_PENDING = "items"
 
-    fun markAck(context: Context, alertId: String, operator: String = "Local") {
+    fun resolveOperatorName(context: Context, explicitOperator: String? = null): String {
+        val explicit = explicitOperator?.trim().orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        val saved = runCatching {
+            NocStorage(context.applicationContext).loadSettings().operatorName.trim()
+        }.getOrDefault("")
+        if (saved.isNotEmpty()) return saved
+        return wrapLanguageContext(context.applicationContext).getString(R.string.ack_default_operator)
+    }
+
+    fun markAck(context: Context, alertId: String, operator: String? = null) {
+        val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val resolvedOperator = resolveOperatorName(appCtx, operator)
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putLong(alertId, now)
             .apply()
-        context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+        appCtx.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(alertId, "$now|$operator")
+            .putString(alertId, "$now|$resolvedOperator")
             .apply()
-        resolvePendingByAlertId(context, alertId)
+        resolvePendingByAlertId(appCtx, alertId)
     }
 
     fun getAllAcked(context: Context): Map<String, Long> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return prefs.all.mapNotNull { (k, v) ->
             (v as? Long)?.let { k to it }
         }.toMap()
     }
 
     fun getAckRecord(context: Context, alertId: String): AckRecord? {
-        val raw = context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val fallbackOp = wrapLanguageContext(appCtx).getString(R.string.ack_default_operator)
+        val raw = appCtx.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
             .getString(alertId, null)
         if (raw != null) {
             val parts = raw.split("|", limit = 2)
             val ts = parts.getOrNull(0)?.toLongOrNull() ?: return null
-            val op = parts.getOrNull(1)?.ifBlank { "Local" } ?: "Local"
+            val op = parts.getOrNull(1)?.trim().orEmpty().ifEmpty { fallbackOp }
             return AckRecord(alertId, ts, op)
         }
-        val legacyTs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val legacyTs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getLong(alertId, -1L)
-        return if (legacyTs > 0L) AckRecord(alertId, legacyTs, "Local") else null
+        return if (legacyTs > 0L) AckRecord(alertId, legacyTs, fallbackOp) else null
     }
 
     fun clearAll(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-        context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
-        context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        val appCtx = context.applicationContext
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        appCtx.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        appCtx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     @Synchronized
@@ -89,10 +108,13 @@ object AckStore {
         nodeKey: String,
         notifId: Int,
         title: String,
-        body: String
+        body: String,
+        isPinned: Boolean = false,
+        notifiedAtMs: Long = 0L
     ) {
+        val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
-        val current = loadPendingCritical(context)
+        val current = loadPendingCritical(appCtx)
             .filterNot { it.nodeKey == nodeKey || it.alertId == alertId }
             .toMutableList()
         current.add(
@@ -103,35 +125,57 @@ object AckStore {
                 title = title,
                 body = body,
                 createdAtMs = now,
-                lastRemindedAtMs = now
+                lastRemindedAtMs = notifiedAtMs,
+                isPinned = isPinned,
+                notifiedAtMs = notifiedAtMs
             )
         )
-        savePendingCritical(context, current.takeLast(30))
+        savePendingCritical(appCtx, current.takeLast(30))
     }
 
     @Synchronized
     fun resolvePendingByAlertId(context: Context, alertId: String) {
-        val remaining = loadPendingCritical(context).filterNot { it.alertId == alertId }
-        savePendingCritical(context, remaining)
+        val appCtx = context.applicationContext
+        val remaining = loadPendingCritical(appCtx).filterNot { it.alertId == alertId }
+        savePendingCritical(appCtx, remaining)
     }
 
     @Synchronized
     fun resolvePendingByNodeKey(context: Context, nodeKey: String) {
-        val existing = loadPendingCritical(context)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val appCtx = context.applicationContext
+        val existing = loadPendingCritical(appCtx)
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         existing.filter { it.nodeKey == nodeKey }.forEach { nm?.cancel(it.notifId) }
-        savePendingCritical(context, existing.filterNot { it.nodeKey == nodeKey })
+        savePendingCritical(appCtx, existing.filterNot { it.nodeKey == nodeKey })
+    }
+
+    @Synchronized
+    fun prunePendingForActiveNodes(context: Context, activeNodeIds: Set<String>) {
+        val appCtx = context.applicationContext
+        val existing = loadPendingCritical(appCtx)
+        val stale = existing.filter { it.nodeKey !in activeNodeIds }
+        if (stale.isEmpty()) return
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        stale.forEach { item ->
+            nm?.cancel(item.notifId)
+            nm?.cancel(item.nodeKey.hashCode())
+            nm?.cancel("ssl_${item.nodeKey}".hashCode())
+            nm?.cancel("lat_${item.nodeKey}".hashCode())
+        }
+        savePendingCritical(appCtx, existing.filter { it.nodeKey in activeNodeIds })
     }
 
     @Synchronized
     fun loadPendingCritical(context: Context): List<PendingCriticalAlert> {
-        val raw = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+        val raw = context.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
             .getString(KEY_PENDING, null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val created = o.optLong("createdAtMs", 0L)
+                    val notifiedAt = if (o.has("notifiedAtMs")) o.optLong("notifiedAtMs", 0L) else created
                     add(
                         PendingCriticalAlert(
                             alertId = o.optString("alertId", ""),
@@ -139,8 +183,10 @@ object AckStore {
                             notifId = o.optInt("notifId", 0),
                             title = o.optString("title", ""),
                             body = o.optString("body", ""),
-                            createdAtMs = o.optLong("createdAtMs", 0L),
-                            lastRemindedAtMs = o.optLong("lastRemindedAtMs", 0L)
+                            createdAtMs = created,
+                            lastRemindedAtMs = o.optLong("lastRemindedAtMs", notifiedAt),
+                            isPinned = o.optBoolean("isPinned", false),
+                            notifiedAtMs = notifiedAt
                         )
                     )
                 }
@@ -149,11 +195,25 @@ object AckStore {
     }
 
     @Synchronized
+    fun markPendingNotified(context: Context, alertId: String, tsMs: Long) {
+        val appCtx = context.applicationContext
+        val updated = loadPendingCritical(appCtx).map {
+            if (it.alertId == alertId) {
+                it.copy(notifiedAtMs = tsMs, lastRemindedAtMs = tsMs)
+            } else {
+                it
+            }
+        }
+        savePendingCritical(appCtx, updated)
+    }
+
+    @Synchronized
     fun updateLastReminded(context: Context, alertId: String, tsMs: Long) {
-        val updated = loadPendingCritical(context).map {
+        val appCtx = context.applicationContext
+        val updated = loadPendingCritical(appCtx).map {
             if (it.alertId == alertId) it.copy(lastRemindedAtMs = tsMs) else it
         }
-        savePendingCritical(context, updated)
+        savePendingCritical(appCtx, updated)
     }
 
     @Synchronized
@@ -169,10 +229,12 @@ object AckStore {
                     put("body", item.body)
                     put("createdAtMs", item.createdAtMs)
                     put("lastRemindedAtMs", item.lastRemindedAtMs)
+                    put("isPinned", item.isPinned)
+                    put("notifiedAtMs", item.notifiedAtMs)
                 }
             )
         }
-        context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PENDING, arr.toString())
             .apply()
@@ -181,9 +243,33 @@ object AckStore {
 
 object Notifier {
     private const val CHANNEL_ID = "pocket_noc_alerts"
-    private const val CRITICAL_CHANNEL_ID = "pocket_noc_critical_alerts_v2"
+    private const val LEGACY_CRITICAL_CHANNEL_ID = "pocket_noc_critical_alerts_v2"
+    private const val CRITICAL_CHANNEL_ID = "pocket_noc_critical_alerts_v3"
+    private const val CRITICAL_DND_CHANNEL_ID = "pocket_noc_critical_alerts_dnd_v3"
     private const val REPEAT_INTERVAL_MS = 2L * 60L * 1000L
     private const val MAX_REMIND_AGE_MS = 2L * 60L * 60L * 1000L
+
+    fun isDndAccessGranted(context: Context): Boolean {
+        val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        return nm?.isNotificationPolicyAccessGranted == true
+    }
+
+    fun isSuppressedByQuietHours(context: Context, isPinned: Boolean = false): Boolean {
+        val settings = runCatching {
+            NocStorage(context.applicationContext).loadSettings()
+        }.getOrNull() ?: return false
+        if (!isWithinQuietHours(settings)) return false
+        return !(settings.quietAllowPinned && isPinned)
+    }
+
+    fun syncCriticalChannel(context: Context) {
+        runCatching {
+            val appCtx = context.applicationContext
+            val localizedCtx = wrapLanguageContext(appCtx)
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(appCtx, localizedCtx, nm)
+        }
+    }
 
     fun show(
         context: Context,
@@ -191,25 +277,28 @@ object Notifier {
         title: String,
         body: String,
         alertId: String? = null,
-        critical: Boolean = false
-    ) {
-        if (!hasNotificationPermission(context)) return
+        critical: Boolean = false,
+        isPinned: Boolean = false
+    ): Boolean {
+        val appCtx = context.applicationContext
+        if (isSuppressedByQuietHours(appCtx, isPinned)) return false
+        if (!hasNotificationPermission(appCtx)) return false
 
-        runCatching {
-            val localizedCtx = wrapLanguageContext(context)
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureChannels(localizedCtx, nm)
+        return runCatching {
+            val localizedCtx = wrapLanguageContext(appCtx)
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val targetCriticalChannel = ensureChannels(appCtx, localizedCtx, nm)
 
             val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val openIntent = Intent(context, MainActivity::class.java).apply {
+            val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                 this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val openPending = PendingIntent.getActivity(context, id, openIntent, pendingFlags)
+            val openPending = PendingIntent.getActivity(appCtx, id, openIntent, pendingFlags)
 
-            val targetChannel = if (critical) CRITICAL_CHANNEL_ID else CHANNEL_ID
-            val builder = NotificationCompat.Builder(context, targetChannel)
+            val targetChannel = if (critical) targetCriticalChannel else CHANNEL_ID
+            val builder = NotificationCompat.Builder(appCtx, targetChannel)
                 .setSmallIcon(R.drawable.ic_stat_pocket_noc)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -219,12 +308,12 @@ object Notifier {
                 .setAutoCancel(true)
 
             if (alertId != null) {
-                val ackIntent = Intent(context, AckReceiver::class.java).apply {
+                val ackIntent = Intent(appCtx, AckReceiver::class.java).apply {
                     putExtra(AckReceiver.EXTRA_ALERT_ID, alertId)
                     putExtra(AckReceiver.EXTRA_NOTIF_ID, id)
                 }
                 val ackPending = PendingIntent.getBroadcast(
-                    context,
+                    appCtx,
                     id xor 0x5A5A,
                     ackIntent,
                     pendingFlags
@@ -241,49 +330,91 @@ object Notifier {
                 notification.flags = notification.flags or Notification.FLAG_INSISTENT
             }
             nm.notify(id, notification)
-        }
+            true
+        }.getOrDefault(false)
     }
 
     fun remindPendingCriticalAlerts(context: Context) {
+        val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
-        val localizedCtx = wrapLanguageContext(context)
-        val pending = AckStore.loadPendingCritical(context)
+        val localizedCtx = wrapLanguageContext(appCtx)
+        val pending = AckStore.loadPendingCritical(appCtx)
         pending.forEach { item ->
-            if (now - item.createdAtMs > MAX_REMIND_AGE_MS) {
-                AckStore.resolvePendingByAlertId(context, item.alertId)
+            if (isSuppressedByQuietHours(appCtx, item.isPinned)) {
+                if (item.notifiedAtMs > 0L && now - item.notifiedAtMs > MAX_REMIND_AGE_MS) {
+                    AckStore.resolvePendingByAlertId(appCtx, item.alertId)
+                }
+                return@forEach
+            }
+
+            if (item.notifiedAtMs == 0L) {
+                val shown = show(
+                    context = appCtx,
+                    id = item.notifId,
+                    title = item.title,
+                    body = item.body,
+                    alertId = item.alertId,
+                    critical = true,
+                    isPinned = item.isPinned
+                )
+                if (shown) {
+                    AckStore.markPendingNotified(appCtx, item.alertId, now)
+                }
+            } else if (now - item.notifiedAtMs > MAX_REMIND_AGE_MS) {
+                AckStore.resolvePendingByAlertId(appCtx, item.alertId)
             } else if (now - item.lastRemindedAtMs >= REPEAT_INTERVAL_MS) {
-                show(
-                    context = context,
+                val shown = show(
+                    context = appCtx,
                     id = item.notifId,
                     title = localizedCtx.getString(R.string.notif_critical_repeat_prefix, item.title),
                     body = item.body,
                     alertId = item.alertId,
-                    critical = true
+                    critical = true,
+                    isPinned = item.isPinned
                 )
-                AckStore.updateLastReminded(context, item.alertId, now)
+                if (shown) {
+                    AckStore.updateLastReminded(appCtx, item.alertId, now)
+                }
             }
         }
     }
 
-    fun showGuardStoppedWarning(context: Context) {
-        val localizedCtx = wrapLanguageContext(context)
-        show(
+    fun cancelNodeNotifications(context: Context, endpointId: String) {
+        val appCtx = context.applicationContext
+        runCatching {
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(endpointId.hashCode())
+            nm?.cancel("ssl_$endpointId".hashCode())
+            nm?.cancel("lat_$endpointId".hashCode())
+        }
+        AckStore.resolvePendingByNodeKey(appCtx, endpointId)
+    }
+
+    fun cancelNodesNotifications(context: Context, endpointIds: Collection<String>) {
+        endpointIds.forEach { cancelNodeNotifications(context, it) }
+    }
+
+    fun showGuardStoppedWarning(context: Context): Boolean {
+        val localizedCtx = wrapLanguageContext(context.applicationContext)
+        return show(
             context = context,
             id = 9002,
             title = localizedCtx.getString(R.string.guard_stopped_title),
             body = localizedCtx.getString(R.string.guard_stopped_body),
-            critical = false
+            critical = false,
+            isPinned = false
         )
     }
 
-    fun showGuardBootResumeNotice(context: Context) {
-        val localizedCtx = wrapLanguageContext(context)
-        show(
+    fun showGuardBootResumeNotice(context: Context): Boolean {
+        val localizedCtx = wrapLanguageContext(context.applicationContext)
+        return show(
             context = context,
             id = 9003,
             title = localizedCtx.getString(R.string.guard_boot_resume_title),
             body = localizedCtx.getString(R.string.guard_boot_resume_body),
-            critical = false
+            critical = false,
+            isPinned = false
         )
     }
 
@@ -295,8 +426,13 @@ object Notifier {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun ensureChannels(localizedCtx: Context, nm: NotificationManager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    private fun ensureChannels(
+        appCtx: Context,
+        localizedCtx: Context,
+        nm: NotificationManager
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CRITICAL_CHANNEL_ID
+
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
@@ -304,15 +440,26 @@ object Notifier {
                 NotificationManager.IMPORTANCE_HIGH
             )
         )
+
+        runCatching { nm.deleteNotificationChannel(LEGACY_CRITICAL_CHANNEL_ID) }
+
         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+
+        val dndGranted = isDndAccessGranted(appCtx)
+        val activeCriticalId = if (dndGranted) CRITICAL_DND_CHANNEL_ID else CRITICAL_CHANNEL_ID
+        val channelName = localizedCtx.getString(
+            if (dndGranted) R.string.notif_critical_channel_dnd_name
+            else R.string.notif_critical_channel_name
+        )
+
         val criticalChannel = NotificationChannel(
-            CRITICAL_CHANNEL_ID,
-            localizedCtx.getString(R.string.notif_critical_channel_name),
+            activeCriticalId,
+            channelName,
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             setSound(alarmUri, audioAttrs)
@@ -321,6 +468,7 @@ object Notifier {
             setBypassDnd(true)
         }
         nm.createNotificationChannel(criticalChannel)
+        return activeCriticalId
     }
 }
 

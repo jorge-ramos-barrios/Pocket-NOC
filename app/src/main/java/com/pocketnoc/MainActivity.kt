@@ -1,5 +1,6 @@
 package com.pocketnoc
 
+import com.pocketnoc.worker.Notifier
 import com.pocketnoc.worker.GuardService
 import android.content.Intent
 import android.Manifest
@@ -43,6 +44,7 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        Notifier.syncCriticalChannel(applicationContext)
         val storage = NocStorage(applicationContext)
         val settings = storage.loadSettings()
         if (settings.backgroundAlertsEnabled) {

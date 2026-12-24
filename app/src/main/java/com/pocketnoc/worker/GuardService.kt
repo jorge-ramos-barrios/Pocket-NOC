@@ -28,6 +28,44 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+object GuardHeartbeatStore {
+    private const val PREFS = "pocket_noc_guard_heartbeat"
+    private const val KEY_LAST_HB = "last_heartbeat_ms"
+    private const val KEY_STOPPED_NOTIFIED = "stopped_notified"
+
+    fun recordHeartbeat(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_HB, System.currentTimeMillis())
+            .putBoolean(KEY_STOPPED_NOTIFIED, false)
+            .apply()
+    }
+
+    fun getLastHeartbeatMs(context: Context): Long {
+        return context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_HB, 0L)
+    }
+
+    fun clear(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+
+    fun wasStoppedNotified(context: Context): Boolean {
+        return context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STOPPED_NOTIFIED, false)
+    }
+
+    fun setStoppedNotified(context: Context, notified: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_STOPPED_NOTIFIED, notified)
+            .apply()
+    }
+}
+
 class GuardService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,16 +87,21 @@ class GuardService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         isRunning = true
+        GuardHeartbeatStore.recordHeartbeat(applicationContext)
+        GuardWatchdogWorker.schedule(applicationContext, enabled = true)
+
         val localizedCtx = wrapLanguageContext(applicationContext)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    GUARD_CHANNEL_ID,
-                    localizedCtx.getString(R.string.guard_channel_name),
-                    NotificationManager.IMPORTANCE_LOW
-                )
-            )
+            val channel = NotificationChannel(
+                GUARD_CHANNEL_ID,
+                localizedCtx.getString(R.string.guard_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
+            nm.createNotificationChannel(channel)
         }
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -78,6 +121,7 @@ class GuardService : Service() {
             .setContentTitle(localizedCtx.getString(R.string.guard_notif_title))
             .setContentText(localizedCtx.getString(R.string.guard_notif_body))
             .setContentIntent(openPending)
+            .setSilent(true)
             .setOngoing(true)
             .build()
 
@@ -94,6 +138,7 @@ class GuardService : Service() {
         if (job == null) {
             job = scope.launch {
                 while (isActive) {
+                    GuardHeartbeatStore.recordHeartbeat(applicationContext)
                     try {
                         MonitorEngine.runOnce(applicationContext)
                         WebhookQueue.flushQueue(applicationContext)
@@ -103,6 +148,7 @@ class GuardService : Service() {
                     } catch (e: Exception) {
                         Log.e("GuardService", "Ciclo de guardia falló", e)
                     }
+                    GuardHeartbeatStore.recordHeartbeat(applicationContext)
                     val settings = NocStorage(applicationContext).loadSettings()
                     delay(settings.continuousIntervalSeconds.coerceAtLeast(30) * 1000L)
                 }
@@ -126,7 +172,10 @@ class GuardService : Service() {
                 NocStorage(applicationContext).loadSettings().continuousMonitoringEnabled
             }.getOrDefault(false)
             if (stillEnabled) {
-                Notifier.showGuardStoppedWarning(applicationContext)
+                val notified = Notifier.showGuardStoppedWarning(applicationContext)
+                if (notified) {
+                    GuardHeartbeatStore.setStoppedNotified(applicationContext, true)
+                }
             }
         }
         super.onDestroy()
@@ -147,6 +196,7 @@ class GuardService : Service() {
 
         fun start(context: Context): Boolean {
             explicitStop = false
+            GuardWatchdogWorker.schedule(context.applicationContext, enabled = true)
             return runCatching {
                 ContextCompat.startForegroundService(
                     context.applicationContext,
@@ -159,6 +209,8 @@ class GuardService : Service() {
         fun stop(context: Context) {
             explicitStop = true
             isRunning = false
+            GuardHeartbeatStore.clear(context.applicationContext)
+            GuardWatchdogWorker.schedule(context.applicationContext, enabled = false)
             runCatching {
                 context.applicationContext.stopService(
                     Intent(context.applicationContext, GuardService::class.java)

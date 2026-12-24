@@ -1,7 +1,8 @@
 package com.pocketnoc.network
 
 import android.content.Context
-import androidx.work.BackoffPolicy
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -12,6 +13,8 @@ import androidx.work.WorkerParameters
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.AppSettings
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -24,7 +27,6 @@ data class QueuedWebhook(
     val id: String,
     val alert: AlertEvent,
     val attempts: Int,
-    val maxAttempts: Int,
     val lastError: String,
     val createdAtMs: Long,
     val lastAttemptAtMs: Long
@@ -44,8 +46,44 @@ object WebhookQueue {
     private const val KEY_FAILURES = "failure_logs"
     private const val WORK_NAME = "pocket_noc_webhook_retry"
     private const val MAX_QUEUE_SIZE = 50
-    private const val MAX_LOG_SIZE = 25
-    private const val DEFAULT_MAX_ATTEMPTS = 6
+    private const val MAX_LOG_SIZE = 30
+    private const val MAX_RETENTION_MS = 24L * 60L * 60L * 1000L
+
+    private val queueMutex = Mutex()
+    private val prefsLock = Any()
+
+    fun backoffMsForAttempts(attempts: Int): Long = when {
+        attempts <= 0 -> 0L
+        attempts == 1 -> 30_000L
+        attempts == 2 -> 60_000L
+        attempts == 3 -> 120_000L
+        attempts == 4 -> 240_000L
+        attempts == 5 -> 480_000L
+        else -> 900_000L
+    }
+
+    fun hasActiveNetwork(context: Context): Boolean {
+        return runCatching {
+            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && (
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                )
+        }.getOrDefault(false)
+    }
+
+    private fun sanitizeError(raw: String?): String {
+        val clean = raw.orEmpty()
+            .replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "[redacted]")
+            .replace(Regex("bot\\d+:[A-Za-z0-9_-]+"), "[redacted]")
+            .trim()
+        return clean.ifEmpty { "Delivery failed" }.take(80)
+    }
 
     suspend fun sendAlertWithRetry(
         context: Context,
@@ -55,79 +93,148 @@ object WebhookQueue {
         if (!settings.webhookEnabled) {
             return WebhookSendResult(false, error = "Disabled")
         }
+        val appCtx = context.applicationContext
+        if (!hasActiveNetwork(appCtx)) {
+            enqueueInternal(appCtx, alert, attempts = 0, lastAttemptAtMs = 0L, error = "No network", logFailure = false)
+            return WebhookSendResult(false, error = "No network")
+        }
+
         val result = WebhookNotifier.sendAlert(settings, alert)
         if (!result.success) {
-            enqueue(context, alert, result.error ?: "Delivery failed")
+            val online = hasActiveNetwork(appCtx)
+            val now = System.currentTimeMillis()
+            val errMsg = if (!online) "No network" else sanitizeError(result.error)
+            enqueueInternal(
+                appCtx = appCtx,
+                alert = alert,
+                attempts = if (online) 1 else 0,
+                lastAttemptAtMs = if (online) now else 0L,
+                error = errMsg,
+                logFailure = online
+            )
         }
         return result
     }
 
-    @Synchronized
-    fun enqueue(context: Context, alert: AlertEvent, error: String) {
-        val appCtx = context.applicationContext
+    private suspend fun enqueueInternal(
+        appCtx: Context,
+        alert: AlertEvent,
+        attempts: Int,
+        lastAttemptAtMs: Long,
+        error: String,
+        logFailure: Boolean
+    ) = queueMutex.withLock {
         val now = System.currentTimeMillis()
-        val current = loadQueue(appCtx).toMutableList()
+        val current = loadQueueLocked(appCtx)
+            .filter { now - it.createdAtMs < MAX_RETENTION_MS }
+            .toMutableList()
         current.add(
             QueuedWebhook(
                 id = UUID.randomUUID().toString(),
                 alert = alert,
-                attempts = 1,
-                maxAttempts = DEFAULT_MAX_ATTEMPTS,
-                lastError = error,
+                attempts = attempts,
+                lastError = sanitizeError(error),
                 createdAtMs = now,
-                lastAttemptAtMs = now
+                lastAttemptAtMs = lastAttemptAtMs
             )
         )
-        saveQueue(appCtx, current.takeLast(MAX_QUEUE_SIZE))
-        appendFailureLog(appCtx, alert.endpointName, error, 1)
-        scheduleRetryWorker(appCtx)
+        val trimmed = current.takeLast(MAX_QUEUE_SIZE)
+        saveQueueLocked(appCtx, trimmed)
+        if (logFailure) {
+            appendFailureLogLocked(appCtx, alert.endpointName, sanitizeError(error), attempts)
+        }
+        scheduleNextRetryLocked(appCtx, trimmed, now)
     }
 
-    suspend fun flushQueue(context: Context): Boolean {
+    suspend fun flushQueue(context: Context, forceImmediate: Boolean = false): Boolean = queueMutex.withLock {
         val appCtx = context.applicationContext
-        val pending = loadQueue(appCtx)
-        if (pending.isEmpty()) return true
+        val now = System.currentTimeMillis()
+        val loaded = loadQueueLocked(appCtx)
+        val activeItems = loaded.filter { now - it.createdAtMs < MAX_RETENTION_MS }
+
+        if (activeItems.size != loaded.size) {
+            saveQueueLocked(appCtx, activeItems)
+        }
+        if (activeItems.isEmpty()) return@withLock true
 
         val settings = NocStorage(appCtx).loadSettings()
-        if (!settings.webhookEnabled) return true
+        if (!settings.webhookEnabled) return@withLock true
+
+        if (!hasActiveNetwork(appCtx)) {
+            scheduleNextRetryLocked(appCtx, activeItems, now)
+            return@withLock false
+        }
 
         val remaining = mutableListOf<QueuedWebhook>()
-        pending.forEach { item ->
+        activeItems.forEach { item ->
+            val checkNow = System.currentTimeMillis()
+            if (checkNow - item.createdAtMs >= MAX_RETENTION_MS) {
+                return@forEach
+            }
+            val requiredDelay = backoffMsForAttempts(item.attempts)
+            val isDue = forceImmediate || item.lastAttemptAtMs == 0L || (checkNow - item.lastAttemptAtMs) >= requiredDelay
+            if (!isDue) {
+                remaining.add(item)
+                return@forEach
+            }
+
+            if (!hasActiveNetwork(appCtx)) {
+                remaining.add(item.copy(lastError = "No network"))
+                return@forEach
+            }
+
             val res = WebhookNotifier.sendAlert(settings, item.alert)
             if (!res.success) {
-                val nextAttempts = item.attempts + 1
-                val errMsg = res.error ?: "Delivery failed"
-                appendFailureLog(appCtx, item.alert.endpointName, errMsg, nextAttempts)
-                if (nextAttempts < item.maxAttempts) {
-                    remaining.add(
-                        item.copy(
-                            attempts = nextAttempts,
-                            lastError = errMsg,
-                            lastAttemptAtMs = System.currentTimeMillis()
+                val afterNow = System.currentTimeMillis()
+                val stillOnline = hasActiveNetwork(appCtx)
+                if (stillOnline) {
+                    val nextAttempts = item.attempts + 1
+                    val errMsg = sanitizeError(res.error)
+                    appendFailureLogLocked(appCtx, item.alert.endpointName, errMsg, nextAttempts)
+                    if (afterNow - item.createdAtMs < MAX_RETENTION_MS) {
+                        remaining.add(
+                            item.copy(
+                                attempts = nextAttempts,
+                                lastError = errMsg,
+                                lastAttemptAtMs = afterNow
+                            )
                         )
-                    )
+                    }
+                } else {
+                    if (afterNow - item.createdAtMs < MAX_RETENTION_MS) {
+                        remaining.add(item.copy(lastError = "No network"))
+                    }
                 }
             }
         }
-        saveQueue(appCtx, remaining)
+
+        saveQueueLocked(appCtx, remaining)
         if (remaining.isNotEmpty()) {
-            scheduleRetryWorker(appCtx)
+            scheduleNextRetryLocked(appCtx, remaining, System.currentTimeMillis())
         }
-        return remaining.isEmpty()
+        remaining.isEmpty()
     }
 
     fun scheduleRetryIfPending(context: Context) {
-        if (loadQueue(context.applicationContext).isNotEmpty()) {
-            scheduleRetryWorker(context.applicationContext)
+        val appCtx = context.applicationContext
+        val pending = getPendingItems(appCtx)
+        if (pending.isNotEmpty()) {
+            scheduleNextRetryLocked(appCtx, pending, System.currentTimeMillis())
         }
     }
 
-    fun getPendingCount(context: Context): Int = loadQueue(context.applicationContext).size
+    fun getPendingItems(context: Context): List<QueuedWebhook> {
+        val now = System.currentTimeMillis()
+        return loadQueueLocked(context.applicationContext)
+            .filter { now - it.createdAtMs < MAX_RETENTION_MS }
+    }
 
-    fun getFailureLogs(context: Context): List<WebhookFailureLog> {
+    fun getPendingCount(context: Context): Int = getPendingItems(context).size
+
+    fun getFailureLogs(context: Context): List<WebhookFailureLog> = synchronized(prefsLock) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_FAILURES, null) ?: return emptyList()
-        return runCatching {
+        runCatching {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
@@ -136,7 +243,7 @@ object WebhookQueue {
                         WebhookFailureLog(
                             timestamp = o.optString("timestamp", ""),
                             endpointName = o.optString("endpointName", ""),
-                            error = o.optString("error", ""),
+                            error = sanitizeError(o.optString("error", "")),
                             attempts = o.optInt("attempts", 1)
                         )
                     )
@@ -145,40 +252,50 @@ object WebhookQueue {
         }.getOrDefault(emptyList())
     }
 
-    @Synchronized
-    fun clearQueueAndLogs(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
+    suspend fun clearQueueAndLogs(context: Context) = queueMutex.withLock {
+        val appCtx = context.applicationContext
+        synchronized(prefsLock) {
+            appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        }
         runCatching {
-            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+            WorkManager.getInstance(appCtx).cancelUniqueWork(WORK_NAME)
         }
     }
 
-    private fun scheduleRetryWorker(context: Context) {
+    private fun scheduleNextRetryLocked(context: Context, items: List<QueuedWebhook>, now: Long) {
+        if (items.isEmpty()) return
+        val minRemainingMs = items.minOfOrNull { item ->
+            if (item.lastAttemptAtMs == 0L) {
+                15_000L
+            } else {
+                val target = item.lastAttemptAtMs + backoffMsForAttempts(item.attempts)
+                (target - now).coerceAtLeast(15_000L)
+            }
+        } ?: 30_000L
+
         runCatching {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
             val req = OneTimeWorkRequestBuilder<WebhookRetryWorker>()
                 .setConstraints(constraints)
-                .setInitialDelay(30L, TimeUnit.SECONDS)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
+                .setInitialDelay(minRemainingMs, TimeUnit.MILLISECONDS)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.REPLACE,
                 req
             )
         }
     }
 
-    @Synchronized
-    private fun loadQueue(context: Context): List<QueuedWebhook> {
+    private fun loadQueueLocked(context: Context): List<QueuedWebhook> = synchronized(prefsLock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_QUEUE, null) ?: return emptyList()
-        return runCatching {
+        runCatching {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
@@ -195,9 +312,8 @@ object WebhookQueue {
                                 timestamp = a.optString("timestamp", ""),
                                 isDown = a.optBoolean("isDown", true)
                             ),
-                            attempts = o.optInt("attempts", 1),
-                            maxAttempts = o.optInt("maxAttempts", DEFAULT_MAX_ATTEMPTS),
-                            lastError = o.optString("lastError", ""),
+                            attempts = o.optInt("attempts", 0),
+                            lastError = sanitizeError(o.optString("lastError", "")),
                             createdAtMs = o.optLong("createdAtMs", 0L),
                             lastAttemptAtMs = o.optLong("lastAttemptAtMs", 0L)
                         )
@@ -207,16 +323,14 @@ object WebhookQueue {
         }.getOrDefault(emptyList())
     }
 
-    @Synchronized
-    private fun saveQueue(context: Context, items: List<QueuedWebhook>) {
+    private fun saveQueueLocked(context: Context, items: List<QueuedWebhook>) = synchronized(prefsLock) {
         val arr = JSONArray()
         items.forEach { item ->
             arr.put(
                 JSONObject().apply {
                     put("id", item.id)
                     put("attempts", item.attempts)
-                    put("maxAttempts", item.maxAttempts)
-                    put("lastError", item.lastError)
+                    put("lastError", sanitizeError(item.lastError))
                     put("createdAtMs", item.createdAtMs)
                     put("lastAttemptAtMs", item.lastAttemptAtMs)
                     put(
@@ -239,10 +353,9 @@ object WebhookQueue {
             .apply()
     }
 
-    @Synchronized
-    private fun appendFailureLog(context: Context, endpointName: String, error: String, attempts: Int) {
+    private fun appendFailureLogLocked(context: Context, endpointName: String, error: String, attempts: Int) = synchronized(prefsLock) {
         val nowStr = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
-        val updated = (listOf(WebhookFailureLog(nowStr, endpointName, error, attempts)) + getFailureLogs(context))
+        val updated = (listOf(WebhookFailureLog(nowStr, endpointName, sanitizeError(error), attempts)) + getFailureLogs(context))
             .take(MAX_LOG_SIZE)
         val arr = JSONArray()
         updated.forEach { log ->
@@ -268,7 +381,7 @@ class WebhookRetryWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val drained = WebhookQueue.flushQueue(applicationContext)
-        return if (drained) Result.success() else Result.retry()
+        WebhookQueue.flushQueue(applicationContext, forceImmediate = false)
+        return Result.success()
     }
 }

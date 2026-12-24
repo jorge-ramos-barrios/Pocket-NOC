@@ -22,6 +22,7 @@ class BootReceiver : BroadcastReceiver() {
         }
 
         if (settings.continuousMonitoringEnabled) {
+            GuardWatchdogWorker.schedule(appCtx, enabled = true)
             val started = GuardService.start(appCtx)
             if (!started) {
                 Notifier.showGuardBootResumeNotice(appCtx)
