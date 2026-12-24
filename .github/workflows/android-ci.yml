@@ -40,8 +40,8 @@ jobs:
       - name: Bump versionCode
         run: |
           NEXT_CODE=$((100 + ${GITHUB_RUN_NUMBER:-1}))
-          if [ "$NEXT_CODE" -lt 152 ]; then
-            NEXT_CODE=152
+          if [ "$NEXT_CODE" -lt 153 ]; then
+            NEXT_CODE=153
           fi
           sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEXT_CODE}/" app/build.gradle.kts
           grep -n "versionCode" app/build.gradle.kts
@@ -52,7 +52,7 @@ jobs:
           POCKET_NOC_STORE_PASSWORD: ${{ secrets.POCKET_NOC_STORE_PASSWORD }}
           POCKET_NOC_KEY_PASSWORD: ${{ secrets.POCKET_NOC_KEY_PASSWORD }}
           POCKET_NOC_KEY_ALIAS: ${{ secrets.POCKET_NOC_KEY_ALIAS }}
-        run: gradle assembleRelease
+        run: gradle clean assembleRelease
 
       - name: Rename APK to Pocket-NOC.apk
         run: |

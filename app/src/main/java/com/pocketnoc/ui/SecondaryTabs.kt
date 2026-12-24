@@ -1339,6 +1339,8 @@ fun SettingsTab(
             }
         }
 
+        WebhookQueueSection(refreshKey = webhookFeedback)
+
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = NocColors.SurfaceDark,
