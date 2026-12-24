@@ -5,7 +5,7 @@ enum class ServiceStatus {
 }
 
 enum class CheckType {
-    TCP, HTTP, HTTPS
+    TCP, HTTP, HTTPS, ICMP
 }
 
 data class CheckRecord(

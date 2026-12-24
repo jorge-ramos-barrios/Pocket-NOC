@@ -47,7 +47,7 @@ fun AddEndpointDialog(
 
     val isValid = name.isNotBlank() &&
         host.isNotBlank() &&
-        (portText.toIntOrNull() in 1..65535)
+        (checkType == CheckType.ICMP || portText.toIntOrNull() in 1..65535)
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = NocColors.NeonPurpleLight,
@@ -134,8 +134,10 @@ fun AddEndpointDialog(
                         selected = selected,
                         onClick = {
                             checkType = type
-                            if (portText == "443" || portText == "80") {
-                                portText = if (type == CheckType.HTTP) "80" else "443"
+                            when (type) {
+                                CheckType.ICMP -> portText = "0"
+                                CheckType.HTTP -> if (portText == "443" || portText == "0" || portText.isBlank()) portText = "80"
+                                else -> if (portText == "80" || portText == "0" || portText.isBlank()) portText = "443"
                             }
                         },
                         label = {
@@ -269,9 +271,9 @@ fun AddEndpointDialog(
                 Button(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val port = portText.toIntOrNull() ?: 443
+                        val port = if (checkType == CheckType.ICMP) 0 else (portText.toIntOrNull() ?: 443)
                         val cleanGroup = group.trim().ifEmpty { "General" }
-                        val cleanKeyword = if (checkType == CheckType.TCP) "" else expectedKeyword.trim()
+                        val cleanKeyword = if (checkType == CheckType.HTTP || checkType == CheckType.HTTPS) expectedKeyword.trim() else ""
                         onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim(), cleanKeyword)
                     },
                     enabled = isValid,

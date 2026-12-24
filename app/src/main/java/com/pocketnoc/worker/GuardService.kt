@@ -12,9 +12,11 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.pocketnoc.MainActivity
 import com.pocketnoc.R
 import com.pocketnoc.data.NocStorage
+import com.pocketnoc.network.WebhookQueue
 import com.pocketnoc.ui.wrapLanguageContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,8 @@ class GuardService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
+        explicitStop = false
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocketnoc:guard").apply {
@@ -44,6 +48,7 @@ class GuardService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        isRunning = true
         val localizedCtx = wrapLanguageContext(applicationContext)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -91,6 +96,8 @@ class GuardService : Service() {
                 while (isActive) {
                     try {
                         MonitorEngine.runOnce(applicationContext)
+                        WebhookQueue.flushQueue(applicationContext)
+                        Notifier.remindPendingCriticalAlerts(applicationContext)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -105,10 +112,21 @@ class GuardService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         scope.cancel()
         runCatching {
             if (wakeLock?.isHeld == true) {
                 wakeLock?.release()
+            }
+        }
+        val wasExplicit = explicitStop
+        explicitStop = false
+        if (!wasExplicit) {
+            val stillEnabled = runCatching {
+                NocStorage(applicationContext).loadSettings().continuousMonitoringEnabled
+            }.getOrDefault(false)
+            if (stillEnabled) {
+                Notifier.showGuardStoppedWarning(applicationContext)
             }
         }
         super.onDestroy()
@@ -119,5 +137,33 @@ class GuardService : Service() {
     companion object {
         private const val GUARD_CHANNEL_ID = "pocket_noc_guard"
         private const val GUARD_NOTIF_ID = 1
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        private var explicitStop: Boolean = false
+
+        fun start(context: Context): Boolean {
+            explicitStop = false
+            return runCatching {
+                ContextCompat.startForegroundService(
+                    context.applicationContext,
+                    Intent(context.applicationContext, GuardService::class.java)
+                )
+                true
+            }.getOrDefault(false)
+        }
+
+        fun stop(context: Context) {
+            explicitStop = true
+            isRunning = false
+            runCatching {
+                context.applicationContext.stopService(
+                    Intent(context.applicationContext, GuardService::class.java)
+                )
+            }
+        }
     }
 }

@@ -632,13 +632,10 @@ fun PocketNocApp(storage: NocStorage) {
                             val continuousChanged = updated.continuousMonitoringEnabled != settings.continuousMonitoringEnabled
                             settings = updated
                             if (continuousChanged) {
-                                runCatching {
-                                    val guardIntent = Intent(context, GuardService::class.java)
-                                    if (updated.continuousMonitoringEnabled) {
-                                        ContextCompat.startForegroundService(context, guardIntent)
-                                    } else {
-                                        context.stopService(guardIntent)
-                                    }
+                                if (updated.continuousMonitoringEnabled) {
+                                    GuardService.start(context)
+                                } else {
+                                    GuardService.stop(context)
                                 }
                             }
                             scope.launch(Dispatchers.IO) {

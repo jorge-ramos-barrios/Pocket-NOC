@@ -5,3 +5,4 @@
 -keep class com.pocketnoc.data.SampleDao* { *; }
 -keep class com.pocketnoc.worker.** { *; }
 -keep class com.pocketnoc.widget.** { *; }
+-keep class com.pocketnoc.network.WebhookRetryWorker { *; }

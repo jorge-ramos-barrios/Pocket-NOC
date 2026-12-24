@@ -18,7 +18,7 @@ import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.model.isWithinQuietHours
 import com.pocketnoc.network.NetworkMonitor
-import com.pocketnoc.network.WebhookNotifier
+import com.pocketnoc.network.WebhookQueue
 import com.pocketnoc.ui.wrapLanguageContext
 import com.pocketnoc.widget.PocketNocWidgetProvider
 import kotlinx.coroutines.async
@@ -133,19 +133,43 @@ object MonitorEngine {
                         )
                         alerts.add(0, event)
                         if (settings.webhookEnabled) {
-                            WebhookNotifier.sendAlert(settings, event)
+                            WebhookQueue.sendAlertWithRetry(appCtx, settings, event)
                         }
-                        if (loud) {
+                        val notifId = new.id.hashCode()
+                        val notifTitle = ctx.getString(
+                            if (down) R.string.notif_bg_down_title else R.string.notif_bg_recovered_title,
+                            node
+                        )
+                        val notifBody = "$target • $msg"
+                        if (down) {
+                            AckStore.registerPendingCritical(
+                                context = appCtx,
+                                alertId = event.id,
+                                nodeKey = new.id,
+                                notifId = notifId,
+                                title = notifTitle,
+                                body = notifBody
+                            )
                             Notifier.show(
                                 context = appCtx,
-                                id = new.id.hashCode(),
-                                title = ctx.getString(
-                                    if (down) R.string.notif_bg_down_title else R.string.notif_bg_recovered_title,
-                                    node
-                                ),
-                                body = "$target • $msg",
-                                alertId = if (down) event.id else null
+                                id = notifId,
+                                title = notifTitle,
+                                body = notifBody,
+                                alertId = event.id,
+                                critical = true
                             )
+                        } else {
+                            AckStore.resolvePendingByNodeKey(appCtx, new.id)
+                            if (loud) {
+                                Notifier.show(
+                                    context = appCtx,
+                                    id = notifId,
+                                    title = notifTitle,
+                                    body = notifBody,
+                                    alertId = null,
+                                    critical = false
+                                )
+                            }
                         }
                     }
 
@@ -185,6 +209,8 @@ object MonitorEngine {
             storage.saveEndpoints(it.endpoints)
         }
         storage.saveAlerts(alerts.take(500))
+        Notifier.remindPendingCriticalAlerts(appCtx)
+        WebhookQueue.flushQueue(appCtx)
         PocketNocWidgetProvider.updateAllWidgets(appCtx)
     }
 }

@@ -1,5 +1,7 @@
 package com.pocketnoc.network
 
+import kotlin.math.roundToLong
+import java.net.InetAddress
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -63,7 +65,7 @@ object NetworkMonitor {
             CheckType.HTTPS -> result.sslDaysRemaining ?: endpoint.sslDaysRemaining
             else -> null
         }
-        val resolvedKeyword = if (endpoint.expectedKeyword.isBlank() || endpoint.checkType == CheckType.TCP) {
+        val resolvedKeyword = if (endpoint.expectedKeyword.isBlank() || (endpoint.checkType != CheckType.HTTP && endpoint.checkType != CheckType.HTTPS)) {
             null
         } else {
             result.keywordMatched
@@ -99,7 +101,70 @@ object NetworkMonitor {
         return when (endpoint.checkType) {
             CheckType.HTTP -> probeHttp(endpoint, isHttps = false, timeoutMs = timeoutMs)
             CheckType.HTTPS -> probeHttp(endpoint, isHttps = true, timeoutMs = timeoutMs)
-            else -> probeTcp(endpoint, timeoutMs)
+            CheckType.ICMP -> probeIcmp(endpoint, timeoutMs)
+            CheckType.TCP -> probeTcp(endpoint, timeoutMs)
+        }
+    }
+
+    private fun probeIcmp(endpoint: Endpoint, timeoutMs: Int): ProbeResult {
+        val cleanHost = endpoint.host.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore("/")
+            .substringBefore(":")
+            .trim()
+        if (cleanHost.isEmpty() || !Regex("^[a-zA-Z0-9._:-]+$").matches(cleanHost)) {
+            return ProbeResult(ServiceStatus.DOWN, null, null, null, null)
+        }
+
+        val timeoutSec = ((timeoutMs + 999) / 1000).coerceIn(1, 5)
+        val timeRegex = Regex("time=([0-9.]+)")
+        val pingLatency = runCatching {
+            val startNs = System.nanoTime()
+            val process = ProcessBuilder(
+                "/system/bin/ping",
+                "-c", "1",
+                "-W", timeoutSec.toString(),
+                cleanHost
+            ).redirectErrorStream(true).start()
+
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val finished = process.waitFor(timeoutSec * 1000L + 1000L, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                return@runCatching null
+            }
+            if (process.exitValue() != 0) return@runCatching null
+
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            val parsedMs = timeRegex.find(output)
+                ?.groupValues?.getOrNull(1)
+                ?.toDoubleOrNull()
+                ?.roundToLong()
+                ?.coerceAtLeast(1L)
+            parsedMs ?: elapsedMs
+        }.getOrNull()
+
+        if (pingLatency != null) {
+            return ProbeResult(
+                status = ServiceStatus.UP,
+                latencyMs = pingLatency,
+                httpCode = null,
+                sslDaysRemaining = null,
+                keywordMatched = null
+            )
+        }
+
+        val reachLatency = runCatching {
+            val startNs = System.nanoTime()
+            val reachable = InetAddress.getByName(cleanHost).isReachable(timeoutMs.coerceIn(500, 5000))
+            if (reachable) ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L) else null
+        }.getOrNull()
+
+        return if (reachLatency != null) {
+            ProbeResult(ServiceStatus.UP, reachLatency, null, null, null)
+        } else {
+            ProbeResult(ServiceStatus.DOWN, null, null, null, null)
         }
     }
 

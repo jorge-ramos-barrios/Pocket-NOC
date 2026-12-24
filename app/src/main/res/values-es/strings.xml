@@ -244,9 +244,9 @@
     <string name="lan_probing_host">Probando %1$s...</string>
     <string name="lan_discovered_title">Equipos detectados (%1$d)</string>
     <string name="chart_range_all">Todo</string>
-    <string name="settings_continuous_title">Verificación continua en app</string>
-    <string name="settings_continuous_subtitle">Verifica los nodos en vivo mientras la app está abierta</string>
-    <string name="settings_continuous_interval_title">Frecuencia en vivo</string>
+    <string name="settings_continuous_title">Modo guardia (servicio en segundo plano)</string>
+    <string name="settings_continuous_subtitle">Monitorea todos los perfiles en segundo plano (mín. 30s) y se reanuda al reiniciar</string>
+    <string name="settings_continuous_interval_title">Frecuencia de guardia</string>
     <string name="settings_bg_interval_title">Intervalo en segundo plano</string>
     <string name="settings_bg_interval_subtitle">El mínimo permitido por Android WorkManager es 15 min</string>
     <string name="badge_live">LIVE</string>
@@ -445,4 +445,16 @@
     <string name="guard_notif_title">Pocket NOC en guardia</string>
     <string name="guard_notif_body">Monitoreando todos los perfiles en segundo plano</string>
     <string name="settings_guard_battery_hint">Consejo: excluye Pocket NOC de la optimización de batería para guardias nocturnas</string>
+    <string name="notif_critical_channel_name">Alertas críticas NOC (Alarma)</string>
+    <string name="notif_critical_repeat_prefix">[REPETICIÓN] %1$s</string>
+    <string name="guard_stopped_title">Modo guardia detenido</string>
+    <string name="guard_stopped_body">El monitoreo continuo se detuvo inesperadamente. Toca para reanudar.</string>
+    <string name="guard_boot_resume_title">Reanudar modo guardia</string>
+    <string name="guard_boot_resume_body">El teléfono se reinició. Toca para reactivar la guardia NOC.</string>
+    <string name="guard_status_active">Guardia activa</string>
+    <string name="guard_status_inactive">Guardia inactiva</string>
+    <string name="webhook_queue_title">Cola de reintentos: %1$d pendientes</string>
+    <string name="webhook_queue_clear">Limpiar cola</string>
+    <string name="webhook_failures_title">Fallos recientes de envío</string>
+    <string name="check_type_icmp">ICMP (Ping)</string>
 </resources>

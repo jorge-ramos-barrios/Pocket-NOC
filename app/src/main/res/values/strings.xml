@@ -244,9 +244,9 @@
     <string name="lan_probing_host">Probing %1$s...</string>
     <string name="lan_discovered_title">Discovered Hosts (%1$d)</string>
     <string name="chart_range_all">All</string>
-    <string name="settings_continuous_title">Continuous in-app checks</string>
-    <string name="settings_continuous_subtitle">Keep verifying nodes live while the app is open</string>
-    <string name="settings_continuous_interval_title">Live check cadence</string>
+    <string name="settings_continuous_title">Guard mode (background service)</string>
+    <string name="settings_continuous_subtitle">Monitors all profiles continuously in background (min. 30s) and resumes on reboot</string>
+    <string name="settings_continuous_interval_title">Guard check cadence</string>
     <string name="settings_bg_interval_title">Background check interval</string>
     <string name="settings_bg_interval_subtitle">Minimum allowed by Android WorkManager is 15 min</string>
     <string name="badge_live">LIVE</string>
@@ -445,4 +445,16 @@
     <string name="guard_notif_title">Pocket NOC on guard</string>
     <string name="guard_notif_body">Monitoring all profiles continuously</string>
     <string name="settings_guard_battery_hint">Tip: exclude Pocket NOC from battery optimization for overnight shifts</string>
+    <string name="notif_critical_channel_name">Critical NOC Alerts (Alarm)</string>
+    <string name="notif_critical_repeat_prefix">[REPEAT] %1$s</string>
+    <string name="guard_stopped_title">Guard mode stopped</string>
+    <string name="guard_stopped_body">Background monitoring stopped unexpectedly. Tap to resume.</string>
+    <string name="guard_boot_resume_title">Resume guard mode</string>
+    <string name="guard_boot_resume_body">Phone restarted. Tap to resume continuous NOC monitoring.</string>
+    <string name="guard_status_active">Guard active</string>
+    <string name="guard_status_inactive">Guard off</string>
+    <string name="webhook_queue_title">Retry queue: %1$d pending</string>
+    <string name="webhook_queue_clear">Clear queue</string>
+    <string name="webhook_failures_title">Recent delivery failures</string>
+    <string name="check_type_icmp">ICMP (Ping)</string>
 </resources>

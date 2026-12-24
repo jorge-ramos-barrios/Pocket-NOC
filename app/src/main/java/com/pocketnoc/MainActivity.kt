@@ -49,12 +49,7 @@ class MainActivity : FragmentActivity() {
             MonitorWorker.schedule(applicationContext, true, settings.backgroundIntervalMinutes)
         }
         if (settings.continuousMonitoringEnabled) {
-            runCatching {
-                ContextCompat.startForegroundService(
-                    applicationContext,
-                    Intent(applicationContext, GuardService::class.java)
-                )
-            }
+            GuardService.start(applicationContext)
         }
 
         setContent {
