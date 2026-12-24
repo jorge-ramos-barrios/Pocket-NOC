@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pocket NOC — Privacy Policy / Política de Privacidad</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      padding: 28px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0b0e14;
+      color: #e6edf3;
+      line-height: 1.6;
+    }
+    main { max-width: 820px; margin: 0 auto; }
+    .card {
+      background: #141925;
+      border: 1px solid #263044;
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; color: #c084fc; }
+    h2 { margin: 22px 0 8px; font-size: 17px; color: #2dd4bf; }
+    p, li { color: #cbd5e1; font-size: 14.5px; }
+    ul { padding-left: 20px; }
+    .meta { color: #94a3b8; font-size: 13px; margin-bottom: 14px; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 18px; }
+    .tabs a {
+      text-decoration: none;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #1e2638;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .tabs a:hover { border-color: #c084fc; }
+    a { color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="tabs">
+      <a href="#es">Español</a>
+      <a href="#en">English</a>
+    </div>
+
+    <section id="es" class="card">
+      <h1>Política de Privacidad — Pocket NOC</h1>
+      <div class="meta">Última actualización: diciembre de 2026</div>
+
+      <p><strong>Pocket NOC</strong> es una aplicación local de monitoreo de red y diagnóstico para Android. Respetamos tu privacidad: la aplicación funciona directamente en tu dispositivo y <strong>no recopila, vende ni transmite datos personales a servidores propios del desarrollador</strong>.</p>
+
+      <h2>1. Datos almacenados localmente</h2>
+      <ul>
+        <li>Perfiles de red, direcciones IP/dominios, puertos, historial de latencia (hasta 90 días), registros de alertas, configuraciones y ventanas de mantenimiento se guardan únicamente en el almacenamiento local de tu dispositivo.</li>
+        <li>Si decides exportar respaldos cifrados o reportes SLA (PDF/HTML), el archivo se guarda exclusivamente en la ubicación que tú elijas.</li>
+      </ul>
+
+      <h2>2. Webhooks y destinos configurados por el usuario</h2>
+      <ul>
+        <li>Pocket NOC solo realiza conexiones de red hacia los hosts/servicios que tú agregues para monitorear o diagnosticar, hacia dos servidores de referencia de conectividad (1.1.1.1 y 8.8.8.8) para evitar falsas caídas sin internet, y hacia las URLs de webhook (Discord, Telegram, Slack o URL personalizada) que tú configures voluntariamente.</li>
+        <li>Las credenciales y URLs de webhook se almacenan en tu dispositivo y nunca se comparten con terceros distintos al destino configurado por ti.</li>
+      </ul>
+
+      <h2>3. Permisos utilizados</h2>
+      <ul>
+        <li><strong>Internet y estado de red:</strong> necesarios para ejecutar chequeos de disponibilidad, herramientas de diagnóstico y detectar cortes de conexión locales.</li>
+        <li><strong>Notificaciones y servicio en primer plano (Modo Guardia):</strong> permiten mantener monitoreo continuo y mostrar alertas de caída o recuperación con reconocimiento (ACK).</li>
+        <li><strong>Biometría (opcional):</strong> si activas el bloqueo biométrico, la autenticación la gestiona exclusivamente el sistema operativo Android; la aplicación no tiene acceso a tus datos biométricos.</li>
+      </ul>
+
+      <h2>4. Analítica, anuncios y terceros</h2>
+      <p>Pocket NOC no incluye SDKs de publicidad, seguimiento analítico ni telemetría externa.</p>
+
+      <h2>5. Eliminación de datos</h2>
+      <p>Puedes eliminar toda la información en cualquier momento borrando los datos de la aplicación o desinstalándola desde tu dispositivo Android.</p>
+
+      <h2>6. Contacto</h2>
+      <p>Si tienes preguntas sobre esta política, escribe a: <a href="mailto:jjramos.barrios@gmail.com">jjramos.barrios@gmail.com</a>.</p>
+    </section>
+
+    <section id="en" class="card">
+      <h1>Privacy Policy — Pocket NOC</h1>
+      <div class="meta">Last updated: December 2026</div>
+
+      <p><strong>Pocket NOC</strong> is a local network monitoring and diagnostics app for Android. We respect your privacy: the app operates directly on your device and <strong>does not collect, sell, or transmit personal data to developer-owned servers</strong>.</p>
+
+      <h2>1. Locally stored data</h2>
+      <ul>
+        <li>Network profiles, IP addresses/domains, ports, latency history (up to 90 days), alert logs, settings, and maintenance windows are stored solely in your device's local storage.</li>
+        <li>When you export encrypted backups or SLA reports (PDF/HTML), files are written exclusively to the destination you choose.</li>
+      </ul>
+
+      <h2>2. User-configured targets and webhooks</h2>
+      <ul>
+        <li>Pocket NOC only initiates network traffic to hosts/services you add for monitoring or diagnostics, to two connectivity reference endpoints (1.1.1.1 and 8.8.8.8) to prevent false offline alerts, and to webhook URLs (Discord, Telegram, Slack, or custom URL) that you explicitly configure.</li>
+        <li>Webhook URLs and tokens stay on your device and are never sent anywhere other than the webhook endpoint you configure.</li>
+      </ul>
+
+      <h2>3. Permissions used</h2>
+      <ul>
+        <li><strong>Internet and network state:</strong> required to run uptime checks, diagnostic tools, and detect local connectivity outages.</li>
+        <li><strong>Notifications and foreground service (Guard Mode):</strong> used to keep continuous monitoring active and deliver outage/recovery alerts with ACK actions.</li>
+        <li><strong>Biometrics (optional):</strong> handled strictly by the Android OS when biometric lock is enabled; the app never accesses raw biometric data.</li>
+      </ul>
+
+      <h2>4. Analytics, ads, and third parties</h2>
+      <p>Pocket NOC contains no advertising SDKs, analytics trackers, or external telemetry.</p>
+
+      <h2>5. Data deletion</h2>
+      <p>You can delete all app data at any time by clearing the app's storage or uninstalling Pocket NOC from your Android device.</p>
+
+      <h2>6. Contact</h2>
+      <p>For questions about this policy, contact: <a href="mailto:jjramos.barrios@gmail.com">jjramos.barrios@gmail.com</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,4 +1,4 @@
-name: Build PocketNOC APK
+name: Build PocketNOC APK and AAB
 
 on:
   push:
@@ -40,28 +40,35 @@ jobs:
       - name: Bump versionCode
         run: |
           NEXT_CODE=$((100 + ${GITHUB_RUN_NUMBER:-1}))
-          if [ "$NEXT_CODE" -lt 158 ]; then
-            NEXT_CODE=158
+          if [ "$NEXT_CODE" -lt 159 ]; then
+            NEXT_CODE=159
           fi
           sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEXT_CODE}/" app/build.gradle.kts
           grep -n "versionCode" app/build.gradle.kts
 
-      - name: Build Pocket-NOC Release APK
+      - name: Build Pocket-NOC Release APK and AAB
         env:
           POCKET_NOC_KEYSTORE_PATH: keystore/pocket-noc.jks
           POCKET_NOC_STORE_PASSWORD: ${{ secrets.POCKET_NOC_STORE_PASSWORD }}
           POCKET_NOC_KEY_PASSWORD: ${{ secrets.POCKET_NOC_KEY_PASSWORD }}
           POCKET_NOC_KEY_ALIAS: ${{ secrets.POCKET_NOC_KEY_ALIAS }}
-        run: gradle clean assembleRelease
+        run: gradle clean assembleRelease bundleRelease
 
-      - name: Rename APK to Pocket-NOC.apk
+      - name: Prepare release artifacts
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/Pocket-NOC.apk
-          ls -lh dist/Pocket-NOC.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/Pocket-NOC.aab
+          ls -lh dist/
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: Pocket-NOC
           path: dist/Pocket-NOC.apk
+
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pocket-NOC-AAB
+          path: dist/Pocket-NOC.aab
