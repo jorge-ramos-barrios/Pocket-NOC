@@ -563,4 +563,10 @@
     <string name="sla_col_avg">Avg</string>
     <string name="sla_col_p95">P95</string>
     <string name="sla_col_max">Max</string>
+    <string name="latency_custom_title">Latency thresholds (ms)</string>
+    <string name="latency_custom_subtitle">Customize optimal, warning (amber), and critical (red) ranges.</string>
+    <string name="latency_zone_optimal">Optimal</string>
+    <string name="latency_zone_warning">Warning (amber)</string>
+    <string name="latency_zone_critical">Critical (red)</string>
+    <string name="latency_reset_default">Reset (150 / 500 ms)</string>
 </resources>

@@ -641,9 +641,6 @@ fun SettingsTab(
             }
         }
     }
-
-    val warningOptions = listOf(100L, 150L, 250L, 400L)
-    val criticalOptions = listOf(300L, 500L, 800L, 1000L)
     val cardBorder = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.55f))
 
     Column(
@@ -1541,112 +1538,11 @@ fun SettingsTab(
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = NocColors.SurfaceDark,
-            border = cardBorder,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Speed,
-                        contentDescription = null,
-                        tint = NocColors.NeonAmber,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.thresholds_title),
-                        color = NocColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.thresholds_subtitle),
-                    color = NocColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.threshold_warning_label),
-                    color = NocColors.NeonAmber,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    warningOptions.forEach { ms ->
-                        val selected = thresholds.warningMs == ms
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val nextCrit = if (thresholds.criticalMs >= ms + 50L) {
-                                    thresholds.criticalMs
-                                } else {
-                                    criticalOptions.first { it >= ms + 50L }
-                                }
-                                onUpdateThresholds(LatencyThresholds(warningMs = ms, criticalMs = nextCrit))
-                            },
-                            label = { Text("${ms}ms", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NocColors.NeonAmber.copy(alpha = 0.25f),
-                                selectedLabelColor = NocColors.NeonAmber,
-                                containerColor = NocColors.SurfaceElevated,
-                                labelColor = NocColors.TextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
-                                selectedBorderColor = NocColors.NeonAmber
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.threshold_critical_label),
-                    color = NocColors.NeonRed,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    criticalOptions.forEach { ms ->
-                        val selected = thresholds.criticalMs == ms
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                val nextWarn = if (thresholds.warningMs <= ms - 50L) {
-                                    thresholds.warningMs
-                                } else {
-                                    warningOptions.last { it <= ms - 50L }
-                                }
-                                onUpdateThresholds(LatencyThresholds(warningMs = nextWarn, criticalMs = ms))
-                            },
-                            label = { Text("${ms}ms", fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NocColors.NeonRed.copy(alpha = 0.25f),
-                                selectedLabelColor = NocColors.NeonRed,
-                                containerColor = NocColors.SurfaceElevated,
-                                labelColor = NocColors.TextSecondary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = NocColors.BorderSubtle.copy(alpha = 0.6f),
-                                selectedBorderColor = NocColors.NeonRed
-                            )
-                        )
-                    }
-                }
-            }
-        }
+        LatencyThresholdsCard(
+            thresholds = thresholds,
+            cardBorder = cardBorder,
+            onUpdateThresholds = onUpdateThresholds
+        )
 
         Surface(
             shape = RoundedCornerShape(16.dp),

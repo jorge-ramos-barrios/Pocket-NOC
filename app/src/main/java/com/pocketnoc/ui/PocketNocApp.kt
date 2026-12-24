@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.pocketnoc.ui
 
 import com.pocketnoc.worker.Notifier
@@ -147,6 +148,12 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
 
 private const val ALL_GROUPS_KEY = "__ALL__"
 
@@ -588,6 +595,81 @@ LaunchedEffect(
         showSettingsDrawer = true
     }
 
+    val navTabs = remember { NavTab.entries }
+    val pagerState = rememberPagerState(
+        initialPage = currentTab.ordinal,
+        pageCount = { navTabs.size }
+    )
+    var settledTabIndex by remember { mutableIntStateOf(currentTab.ordinal) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        val swipedTab = navTabs.getOrNull(pagerState.currentPage) ?: NavTab.MONITOR
+        if (currentTab != swipedTab) {
+            currentTab = swipedTab
+            if (swipedTab == NavTab.TOOLS) {
+                netInfo = safeNetInfo()
+            }
+            if (swipedTab == NavTab.MONITOR) {
+                thresholds = storage.loadLatencyThresholds(context)
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState.isScrollInProgress, pagerState.currentPage) {
+        if (!pagerState.isScrollInProgress) {
+            settledTabIndex = pagerState.currentPage
+        }
+    }
+
+    val drawerSwipeConnection = remember {
+        object : NestedScrollConnection {
+            var rightPullPx = 0f
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (
+                    settledTabIndex == 0 &&
+                    pagerState.currentPage == 0 &&
+                    !showSettingsDrawer &&
+                    selectedEndpointId == null
+                ) {
+                    if (available.x > 0f) {
+                        rightPullPx += available.x
+                        if (rightPullPx > 88f) {
+                            rightPullPx = 0f
+                            openSettingsDrawer()
+                            return Offset(available.x, 0f)
+                        }
+                    } else if (available.x < 0f) {
+                        rightPullPx = 0f
+                    }
+                } else {
+                    rightPullPx = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (
+                    settledTabIndex == 0 &&
+                    pagerState.currentPage == 0 &&
+                    !showSettingsDrawer &&
+                    selectedEndpointId == null &&
+                    (available.x > 520f || rightPullPx > 48f)
+                ) {
+                    rightPullPx = 0f
+                    openSettingsDrawer()
+                } else {
+                    rightPullPx = 0f
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     BackHandler(enabled = showSettingsDrawer) {
         showSettingsDrawer = false
     }
@@ -602,12 +684,8 @@ LaunchedEffect(
                 alertBadgeCount = alerts.size,
                 onSelectTab = { tab ->
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    currentTab = tab
-                    if (tab == NavTab.TOOLS) {
-                        netInfo = safeNetInfo()
-                    }
-                    if (tab == NavTab.MONITOR) {
-                        thresholds = storage.loadLatencyThresholds(context)
+                    scope.launch {
+                        pagerState.animateScrollToPage(tab.ordinal)
                     }
                 }
             )
@@ -642,12 +720,18 @@ LaunchedEffect(
                 .background(NocColors.BgDark)
                 .padding(innerPadding)
         ) {
-            Crossfade(
-                targetState = currentTab,
-                animationSpec = tween(durationMillis = 220),
-                label = "main_tab_crossfade"
-            ) { activeTab ->
-                when (activeTab) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(drawerSwipeConnection)
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = !showSettingsDrawer && selectedEndpointId == null,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val activeTab = navTabs[page]
+                    when (activeTab) {
                     NavTab.MONITOR -> MonitorTabContent(
                         profiles = profiles,
                         activeProfileId = activeProfileId,
@@ -731,6 +815,7 @@ LaunchedEffect(
                         },
                         endpoints = endpoints
                     )
+                }
                 }
             }
         }
@@ -982,26 +1067,6 @@ LaunchedEffect(
         }
     }
         }
-
-        if (!showSettingsDrawer && selectedEndpointId == null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(28.dp)
-                    .pointerInput(Unit) {
-                        var dragAccumulated = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { dragAccumulated = 0f },
-                            onDragEnd = { dragAccumulated = 0f },
-                            onDragCancel = { dragAccumulated = 0f },
-                            onHorizontalDrag = { _, dragAmount ->
-                                if (dragAmount > 0f) {
-                                    dragAccumulated += dragAmount
-                                    if (dragAccumulated > 48f) {
-                                        dragAccumulated = 0f
-                                        openSettingsDrawer()
-                                    }
                                 }
                             }
                         )
@@ -1058,8 +1123,8 @@ LaunchedEffect(
                             onDragStart = { closeDrag = 0f },
                             onDragEnd = { closeDrag = 0f },
                             onDragCancel = { closeDrag = 0f },
-                            onHorizontalDrag = { _, dragAmount ->
-                                if (dragAmount < 0f) {
+                            onHorizontalDrag = { change, dragAmount ->
+                                if (!change.isConsumed && dragAmount < 0f) {
                                     closeDrag += -dragAmount
                                     if (closeDrag > 72f) {
                                         closeDrag = 0f

@@ -563,4 +563,10 @@
     <string name="sla_col_avg">Prom</string>
     <string name="sla_col_p95">P95</string>
     <string name="sla_col_max">Máx</string>
+    <string name="latency_custom_title">Umbrales de latencia (ms)</string>
+    <string name="latency_custom_subtitle">Personaliza los rangos óptimo, alerta (ámbar) y crítico (rojo).</string>
+    <string name="latency_zone_optimal">Óptimo</string>
+    <string name="latency_zone_warning">Alerta (ámbar)</string>
+    <string name="latency_zone_critical">Crítico (rojo)</string>
+    <string name="latency_reset_default">Restablecer (150 / 500 ms)</string>
 </resources>
