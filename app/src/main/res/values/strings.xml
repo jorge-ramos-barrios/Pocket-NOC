@@ -569,4 +569,8 @@
     <string name="latency_zone_warning">Warning (amber)</string>
     <string name="latency_zone_critical">Critical (red)</string>
     <string name="latency_reset_default">Reset (150 / 500 ms)</string>
+    <string name="thresholds_range_subtitle">Adjust amber (warning) and red (critical) latency limits.</string>
+    <string name="thresholds_warning_short">Warning</string>
+    <string name="thresholds_critical_short">Critical</string>
+    <string name="thresholds_range_hint">Drag the range or type exact ms values</string>
 </resources>

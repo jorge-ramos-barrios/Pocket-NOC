@@ -1586,7 +1586,7 @@ fun SettingsTab(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_export), color = NocColors.NeonPurpleLight, fontSize = 13.sp)
+                        Text(text = stringResource(R.string.action_export), color = NocColors.NeonPurpleLight, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                     }
 
                     Button(
@@ -1605,7 +1605,7 @@ fun SettingsTab(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_import), color = Color.White, fontSize = 13.sp)
+                        Text(text = stringResource(R.string.action_import), color = Color.White, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                     }
                 }
 

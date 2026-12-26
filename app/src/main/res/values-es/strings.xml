@@ -569,4 +569,8 @@
     <string name="latency_zone_warning">Alerta (ámbar)</string>
     <string name="latency_zone_critical">Crítico (rojo)</string>
     <string name="latency_reset_default">Restablecer (150 / 500 ms)</string>
+    <string name="thresholds_range_subtitle">Ajusta el rango ámbar (advertencia) y rojo (crítico) en ms.</string>
+    <string name="thresholds_warning_short">Advertencia</string>
+    <string name="thresholds_critical_short">Crítico</string>
+    <string name="thresholds_range_hint">Desliza el rango o escribe valores exactos en ms</string>
 </resources>
