@@ -12,6 +12,7 @@ import com.pocketnoc.model.WebhookProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import com.pocketnoc.network.WebhookUrlValidator
 
 class NocStorage(context: Context) {
     private val prefs = context.getSharedPreferences("pocket_noc_v2_prefs", Context.MODE_PRIVATE)
@@ -162,7 +163,12 @@ class NocStorage(context: Context) {
             put("quietAllowPinned", settings.quietAllowPinned)
             put("webhookEnabled", settings.webhookEnabled)
             put("webhookProvider", settings.webhookProvider.name)
-            put("webhookUrl", SecretStore.encrypt(settings.webhookUrl))
+            val safeWebhookUrl = when {
+                settings.webhookUrl.isBlank() -> ""
+                WebhookUrlValidator.validate(settings.webhookProvider, settings.webhookUrl).isValid -> settings.webhookUrl.trim()
+                else -> loadSettings().webhookUrl
+            }
+            put("webhookUrl", SecretStore.encrypt(safeWebhookUrl))
             put("webhookChatId", settings.webhookChatId)
             put("biometricLockEnabled", settings.biometricLockEnabled)
             put("failureThreshold", settings.failureThreshold)

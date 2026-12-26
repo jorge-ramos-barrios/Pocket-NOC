@@ -73,8 +73,12 @@ object WebhookNotifier {
         isDown: Boolean,
         embedColor: Int
     ): WebhookSendResult = withContext(Dispatchers.IO) {
-        val targetUrl = resolveTargetUrl(settings.webhookProvider, settings.webhookUrl)
-            ?: return@withContext WebhookSendResult(false, error = "Invalid URL")
+        val validation = WebhookUrlValidator.validate(settings.webhookProvider, settings.webhookUrl)
+        val targetUrl = validation.normalizedUrl
+            ?: return@withContext WebhookSendResult(
+                success = false,
+                error = validation.defaultMessage ?: "Invalid webhook URL"
+            )
 
         if (settings.webhookProvider == WebhookProvider.TELEGRAM && settings.webhookChatId.isBlank()) {
             return@withContext WebhookSendResult(false, error = "Missing Chat ID")
@@ -98,6 +102,7 @@ object WebhookNotifier {
             val bytes = payload.toByteArray(Charsets.UTF_8)
             conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
+                instanceFollowRedirects = false
                 connectTimeout = 5000
                 readTimeout = 5000
                 doOutput = true
@@ -111,7 +116,11 @@ object WebhookNotifier {
             WebhookSendResult(
                 success = ok,
                 statusCode = code,
-                error = if (ok) null else "HTTP $code"
+                error = when {
+                    ok -> null
+                    code in 300..399 -> "Redirect blocked (HTTP $code)"
+                    else -> "HTTP $code"
+                }
             )
         } catch (e: Exception) {
             WebhookSendResult(
@@ -124,19 +133,7 @@ object WebhookNotifier {
     }
 
     private fun resolveTargetUrl(provider: WebhookProvider, rawInput: String): String? {
-        val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return null
-        val url = when (provider) {
-            WebhookProvider.TELEGRAM -> {
-                if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-                    trimmed
-                } else {
-                    "https://api.telegram.org/bot$trimmed/sendMessage"
-                }
-            }
-            else -> trimmed
-        }
-        return if (url.startsWith("https://", ignoreCase = true)) url else null
+        return WebhookUrlValidator.validate(provider, rawInput).normalizedUrl
     }
 
     private fun buildPayload(

@@ -85,6 +85,9 @@ import java.util.Date
 import java.util.Locale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.material.icons.outlined.Save
+import com.pocketnoc.network.WebhookUrlError
+import com.pocketnoc.network.WebhookUrlValidator
 
 private data class HistoryDisplayItem(
     val endpointName: String,
@@ -582,6 +585,17 @@ fun SettingsTab(
     var webhookFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var biometricError by remember { mutableStateOf<String?>(null) }
     var showWebhookSecret by remember { mutableStateOf(false) }
+    var webhookUrlDraft by remember(settings.webhookUrl) { mutableStateOf(settings.webhookUrl) }
+    var webhookUrlError by remember { mutableStateOf<String?>(null) }
+
+    fun webhookErrorReason(err: WebhookUrlError?): String = when (err) {
+        WebhookUrlError.EMPTY -> context.getString(R.string.webhook_err_empty)
+        WebhookUrlError.HTTPS_REQUIRED -> context.getString(R.string.webhook_err_https)
+        WebhookUrlError.DISCORD_INVALID -> context.getString(R.string.webhook_err_discord)
+        WebhookUrlError.SLACK_INVALID -> context.getString(R.string.webhook_err_slack)
+        WebhookUrlError.TELEGRAM_INVALID -> context.getString(R.string.webhook_err_telegram)
+        else -> context.getString(R.string.webhook_err_invalid)
+    }
     val appVersion = remember { getAppVersionLabel(context) }
     var showImportDialog by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -1191,6 +1205,12 @@ fun SettingsTab(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     webhookFeedback = null
                                     onUpdateSettings(settings.copy(webhookProvider = provider))
+                                    if (webhookUrlDraft.isNotBlank()) {
+                                        val check = WebhookUrlValidator.validate(provider, webhookUrlDraft)
+                                        webhookUrlError = if (check.isValid) null else webhookErrorReason(check.error)
+                                    } else {
+                                        webhookUrlError = null
+                                    }
                                 },
                                 label = { Text(provider.label, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -1206,11 +1226,13 @@ fun SettingsTab(
                     Spacer(modifier = Modifier.height(10.dp))
                     val isTelegram = settings.webhookProvider == WebhookProvider.TELEGRAM
                     OutlinedTextField(
-                        value = settings.webhookUrl,
+                        value = webhookUrlDraft,
                         onValueChange = {
+                            webhookUrlDraft = it
+                            webhookUrlError = null
                             webhookFeedback = null
-                            onUpdateSettings(settings.copy(webhookUrl = it))
                         },
+                        isError = webhookUrlError != null,
                         label = {
                             Text(
                                 stringResource(
@@ -1246,6 +1268,7 @@ fun SettingsTab(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = NocColors.NeonPurpleLight,
                             unfocusedBorderColor = NocColors.BorderSubtle,
+                            errorBorderColor = NocColors.NeonRed,
                             focusedContainerColor = NocColors.BgDark.copy(alpha = 0.6f),
                             unfocusedContainerColor = NocColors.BgDark.copy(alpha = 0.4f),
                             focusedTextColor = NocColors.TextPrimary,
@@ -1253,6 +1276,14 @@ fun SettingsTab(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (webhookUrlError != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = webhookUrlError!!,
+                            color = NocColors.NeonRed,
+                            fontSize = 11.sp
+                        )
+                    }
 
                     if (isTelegram) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1286,20 +1317,72 @@ fun SettingsTab(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            val validation = WebhookUrlValidator.validate(settings.webhookProvider, webhookUrlDraft)
+                            if (!validation.isValid) {
+                                val reason = webhookErrorReason(validation.error)
+                                webhookUrlError = reason
+                                webhookFeedback = reason to false
+                                return@Button
+                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            webhookUrlError = null
+                            val trimmedDraft = webhookUrlDraft.trim()
+                            val cleanUrl = if (isTelegram && !trimmedDraft.contains("://")) {
+                                trimmedDraft
+                            } else {
+                                validation.normalizedUrl ?: trimmedDraft
+                            }
+                            webhookUrlDraft = cleanUrl
+                            onUpdateSettings(settings.copy(webhookUrl = cleanUrl))
+                            webhookFeedback = context.getString(R.string.settings_webhook_saved) to true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NocColors.NeonPurple),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Save,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.settings_webhook_save),
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
-                            if (settings.webhookUrl.isBlank()) {
-                                webhookFeedback = context.getString(R.string.settings_webhook_missing_url) to false
+                            val validation = WebhookUrlValidator.validate(settings.webhookProvider, webhookUrlDraft)
+                            if (!validation.isValid) {
+                                val reason = webhookErrorReason(validation.error)
+                                webhookUrlError = reason
+                                webhookFeedback = reason to false
                                 return@OutlinedButton
                             }
                             if (isTelegram && settings.webhookChatId.isBlank()) {
                                 webhookFeedback = context.getString(R.string.settings_webhook_missing_chat) to false
                                 return@OutlinedButton
                             }
+                            webhookUrlError = null
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             isTestingWebhook = true
                             webhookFeedback = null
-                            val snapshotSettings = settings
+                            val trimmedDraft = webhookUrlDraft.trim()
+                            val testUrl = if (isTelegram && !trimmedDraft.contains("://")) {
+                                trimmedDraft
+                            } else {
+                                validation.normalizedUrl ?: trimmedDraft
+                            }
+                            val snapshotSettings = settings.copy(webhookUrl = testUrl)
                             scope.launch {
                                 val res = WebhookNotifier.sendTest(
                                     settings = snapshotSettings,

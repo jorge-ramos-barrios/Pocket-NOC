@@ -573,4 +573,12 @@
     <string name="thresholds_warning_short">Warning</string>
     <string name="thresholds_critical_short">Critical</string>
     <string name="thresholds_range_hint">Drag the range or type exact ms values</string>
+    <string name="settings_webhook_save">Save webhook URL</string>
+    <string name="settings_webhook_saved">Webhook URL saved</string>
+    <string name="webhook_err_empty">Enter a webhook URL.</string>
+    <string name="webhook_err_invalid">Invalid webhook URL format.</string>
+    <string name="webhook_err_https">Webhook URL must use https://.</string>
+    <string name="webhook_err_discord">Discord only allows https://discord.com/api/webhooks/{id}/{token} (or discordapp.com).</string>
+    <string name="webhook_err_slack">Slack only allows https://hooks.slack.com/services/...</string>
+    <string name="webhook_err_telegram">Telegram requires a bot token or https://api.telegram.org/bot...</string>
 </resources>
