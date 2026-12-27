@@ -21,8 +21,8 @@ data class EscalationBackupConfig(
     val enabled: Boolean,
     val delayMinutes: Int,
     val webhookProvider: WebhookProvider,
-    val webhookUrl: String,
-    val webhookChatId: String
+    val webhookUrl: String? = null,
+    val webhookChatId: String? = null
 )
 
 sealed class BackupImportResult {
@@ -59,7 +59,8 @@ fun NocStorage.exportFullBackupJson(
     profiles: List<NetworkProfile>,
     activeProfileId: String,
     thresholds: LatencyThresholds,
-    settings: AppSettings? = null
+    settings: AppSettings? = null,
+    includeEscalationSecrets: Boolean = false
 ): String {
     val resolvedSettings = settings ?: loadSettings()
     val profilesArray = JSONArray()
@@ -107,8 +108,10 @@ fun NocStorage.exportFullBackupJson(
                 put("enabled", resolvedSettings.escalationEnabled)
                 put("delayMinutes", resolvedSettings.escalationDelayMinutes.coerceIn(1, 1440))
                 put("webhookProvider", resolvedSettings.escalationWebhookProvider.name)
-                put("webhookUrl", resolvedSettings.escalationWebhookUrl)
-                put("webhookChatId", resolvedSettings.escalationWebhookChatId)
+                if (includeEscalationSecrets) {
+                    put("webhookUrl", resolvedSettings.escalationWebhookUrl)
+                    put("webhookChatId", resolvedSettings.escalationWebhookChatId)
+                }
             }
         )
         put("profiles", profilesArray)
@@ -192,18 +195,29 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
             val prov = runCatching {
                 WebhookProvider.valueOf(e.optString("webhookProvider", "DISCORD"))
             }.getOrDefault(WebhookProvider.DISCORD)
-            val rawUrl = e.optString("webhookUrl", "").trim()
-            val safeUrl = if (rawUrl.isNotEmpty() && WebhookUrlValidator.validate(prov, rawUrl).isValid) {
-                rawUrl
+            val hasUrl = e.has("webhookUrl") && !e.isNull("webhookUrl")
+            val safeUrl = if (hasUrl) {
+                val rawUrl = e.optString("webhookUrl", "").trim()
+                if (rawUrl.isNotEmpty() && WebhookUrlValidator.validate(prov, rawUrl).isValid) {
+                    rawUrl
+                } else {
+                    null
+                }
             } else {
-                ""
+                null
+            }
+            val hasChatId = e.has("webhookChatId") && !e.isNull("webhookChatId")
+            val safeChatId = if (hasChatId) {
+                e.optString("webhookChatId", "").trim().ifEmpty { null }
+            } else {
+                null
             }
             EscalationBackupConfig(
                 enabled = e.optBoolean("enabled", false),
                 delayMinutes = e.optInt("delayMinutes", 10).coerceIn(1, 1440),
                 webhookProvider = prov,
                 webhookUrl = safeUrl,
-                webhookChatId = e.optString("webhookChatId", "").trim()
+                webhookChatId = safeChatId
             )
         }
 

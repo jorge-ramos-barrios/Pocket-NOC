@@ -1314,16 +1314,20 @@ LaunchedEffect(
                                 thresholds = restoredThresholds
                             }
                             val nextSettings = if (restoredEscalation != null) {
+                                val importedUrl = restoredEscalation.webhookUrl
                                 val validUrl = if (
-                                    restoredEscalation.webhookUrl.isNotBlank() &&
-                                    WebhookUrlValidator.validate(restoredEscalation.webhookProvider, restoredEscalation.webhookUrl).isValid
-                                ) restoredEscalation.webhookUrl else settings.escalationWebhookUrl
+                                    !importedUrl.isNullOrBlank() &&
+                                    WebhookUrlValidator.validate(restoredEscalation.webhookProvider, importedUrl).isValid
+                                ) importedUrl else settings.escalationWebhookUrl
+                                val resolvedChatId = restoredEscalation.webhookChatId
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: settings.escalationWebhookChatId
                                 settings.copy(
                                     escalationEnabled = restoredEscalation.enabled,
                                     escalationDelayMinutes = restoredEscalation.delayMinutes.coerceIn(1, 1440),
                                     escalationWebhookProvider = restoredEscalation.webhookProvider,
                                     escalationWebhookUrl = validUrl,
-                                    escalationWebhookChatId = restoredEscalation.webhookChatId
+                                    escalationWebhookChatId = resolvedChatId
                                 )
                             } else null
                             if (nextSettings != null) {

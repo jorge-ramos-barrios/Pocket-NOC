@@ -1963,7 +1963,13 @@ fun SettingsTab(
             onDismiss = { showEncryptExportDialog = false },
             onConfirm = { password ->
                 showEncryptExportDialog = false
-                val plainJson = storage.exportFullBackupJson(profiles, activeProfileId, thresholds, settings)
+                val plainJson = storage.exportFullBackupJson(
+                    profiles = profiles,
+                    activeProfileId = activeProfileId,
+                    thresholds = thresholds,
+                    settings = settings,
+                    includeEscalationSecrets = true
+                )
                 scope.launch {
                     val encrypted = withContext(Dispatchers.Default) {
                         BackupCrypto.encrypt(plainJson, password)
