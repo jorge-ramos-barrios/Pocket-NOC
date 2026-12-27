@@ -31,7 +31,9 @@ object WebhookNotifier {
         val colorHex = if (alert.isDown) 0xEF4444 else 0x22C55E
         val eventCode = if (alert.isDown) "NODE_DOWN" else "NODE_RECOVERED"
         return dispatch(
-            settings = settings,
+            provider = settings.webhookProvider,
+            rawUrl = settings.webhookUrl,
+            chatId = settings.webhookChatId,
             eventCode = eventCode,
             title = title,
             nodeName = alert.endpointName,
@@ -50,7 +52,9 @@ object WebhookNotifier {
     ): WebhookSendResult {
         val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
         return dispatch(
-            settings = settings,
+            provider = settings.webhookProvider,
+            rawUrl = settings.webhookUrl,
+            chatId = settings.webhookChatId,
             eventCode = "TEST",
             title = title,
             nodeName = "Pocket NOC",
@@ -62,8 +66,48 @@ object WebhookNotifier {
         )
     }
 
-    private suspend fun dispatch(
+    suspend fun sendEscalationAlert(settings: AppSettings, alert: AlertEvent): WebhookSendResult {
+        if (!settings.escalationEnabled) return WebhookSendResult(false, error = "Disabled")
+        return dispatch(
+            provider = settings.escalationWebhookProvider,
+            rawUrl = settings.escalationWebhookUrl,
+            chatId = settings.escalationWebhookChatId,
+            eventCode = "ESCALATION_NO_ACK",
+            title = "ESCALATION • ${alert.endpointName}",
+            nodeName = alert.endpointName,
+            hostInfo = alert.hostInfo,
+            message = alert.message,
+            timestamp = alert.timestamp,
+            isDown = true,
+            embedColor = 0xF97316
+        )
+    }
+
+    suspend fun sendEscalationTest(
         settings: AppSettings,
+        title: String,
+        body: String
+    ): WebhookSendResult {
+        val now = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
+        return dispatch(
+            provider = settings.escalationWebhookProvider,
+            rawUrl = settings.escalationWebhookUrl,
+            chatId = settings.escalationWebhookChatId,
+            eventCode = "TEST",
+            title = title,
+            nodeName = "Pocket NOC",
+            hostInfo = "localhost",
+            message = body,
+            timestamp = now,
+            isDown = false,
+            embedColor = 0xF97316
+        )
+    }
+
+    private suspend fun dispatch(
+        provider: WebhookProvider,
+        rawUrl: String,
+        chatId: String,
         eventCode: String,
         title: String,
         nodeName: String,
@@ -73,20 +117,20 @@ object WebhookNotifier {
         isDown: Boolean,
         embedColor: Int
     ): WebhookSendResult = withContext(Dispatchers.IO) {
-        val validation = WebhookUrlValidator.validate(settings.webhookProvider, settings.webhookUrl)
+        val validation = WebhookUrlValidator.validate(provider, rawUrl)
         val targetUrl = validation.normalizedUrl
             ?: return@withContext WebhookSendResult(
                 success = false,
                 error = validation.defaultMessage ?: "Invalid webhook URL"
             )
 
-        if (settings.webhookProvider == WebhookProvider.TELEGRAM && settings.webhookChatId.isBlank()) {
+        if (provider == WebhookProvider.TELEGRAM && chatId.isBlank()) {
             return@withContext WebhookSendResult(false, error = "Missing Chat ID")
         }
 
         val payload = buildPayload(
-            provider = settings.webhookProvider,
-            chatId = settings.webhookChatId.trim(),
+            provider = provider,
+            chatId = chatId.trim(),
             eventCode = eventCode,
             title = title,
             nodeName = nodeName,

@@ -1,7 +1,14 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.pocketnoc.ui
 
+import com.pocketnoc.worker.AckStore
+import com.pocketnoc.worker.EscalationManager
 import com.pocketnoc.worker.Notifier
+import com.pocketnoc.data.EscalationBackupConfig
+import com.pocketnoc.model.DependencySuppressionStore
+import com.pocketnoc.model.NodeDependencies
+import com.pocketnoc.network.WebhookQueue
+import com.pocketnoc.network.WebhookUrlValidator
 import com.pocketnoc.worker.MonitorEngine
 import com.pocketnoc.worker.GuardService
 import androidx.core.content.ContextCompat
@@ -327,9 +334,14 @@ fun PocketNocApp(storage: NocStorage) {
         if (createdEvent != null) {
             currentAlerts.add(0, createdEvent)
             val currentSettings = settings
+            if (createdEvent.isDown) {
+                EscalationManager.scheduleForCriticalAlert(context, currentSettings, createdEvent, updated.id)
+            } else {
+                EscalationManager.cancelByEndpointId(context, updated.id)
+            }
             if (currentSettings.webhookEnabled) {
                 scope.launch(Dispatchers.IO) {
-                    WebhookNotifier.sendAlert(currentSettings, createdEvent)
+                    WebhookQueue.sendAlertWithRetry(context, currentSettings, createdEvent)
                 }
             }
         }
@@ -398,10 +410,13 @@ fun PocketNocApp(storage: NocStorage) {
             isScanning = true
             val timeoutMs = settings.timeoutMs
             val failureThreshold = settings.failureThreshold
-            endpoints = endpoints.map { if (it.id == id) it.copy(status = ServiceStatus.CHECKING) else it }
-            val (refreshedThresholds, checked) = withContext(Dispatchers.IO) {
+            val snapshotEndpoints = endpoints
+            endpoints = snapshotEndpoints.map { if (it.id == id) it.copy(status = ServiceStatus.CHECKING) else it }
+            val (refreshedThresholds, updatedMap) = withContext(Dispatchers.IO) {
                 val th = storage.loadLatencyThresholds(context)
+                val map = mutableMapOf<String, Endpoint>()
                 val res = NetworkMonitor.checkEndpoint(target, timeoutMs, failureThreshold = failureThreshold)
+                map[res.id] = res
                 storage.appendLatencySample(
                     context = context,
                     endpointId = res.id,
@@ -413,15 +428,66 @@ fun PocketNocApp(storage: NocStorage) {
                     ),
                     maxSamples = 200
                 )
-                th to res
+                if (!res.isPaused && res.status == ServiceStatus.DOWN && !res.parentEndpointId.isNullOrBlank()) {
+                    val parent = snapshotEndpoints.find { it.id == res.parentEndpointId }
+                    if (parent != null && !parent.isPaused) {
+                        val checkedParent = NetworkMonitor.checkEndpoint(parent, timeoutMs, failureThreshold = 1)
+                        map[checkedParent.id] = checkedParent
+                    }
+                }
+                if (!res.isPaused && target.status == ServiceStatus.DOWN && res.status == ServiceStatus.UP) {
+                    val descIds = NodeDependencies.descendantIds(snapshotEndpoints, res.id)
+                    snapshotEndpoints.filter { it.id in descIds && !it.isPaused }.forEach { child ->
+                        val checkedChild = NetworkMonitor.checkEndpoint(child, timeoutMs, failureThreshold = 1)
+                        map[checkedChild.id] = checkedChild
+                    }
+                }
+                th to map
             }
             thresholds = refreshedThresholds
+            val newList = endpoints.map { updatedMap[it.id] ?: it }
+            val byId = newList.associateBy { it.id }
             val updatedAlerts = alerts.toMutableList()
-            if (!target.isPaused) recordTransitionAlert(target, checked, updatedAlerts)
+            val checked = updatedMap[id] ?: target
+
+            if (!target.isPaused) {
+                if (checked.status == ServiceStatus.UP) {
+                    AckStore.resolvePendingByNodeKey(context, checked.id)
+                    EscalationManager.cancelByEndpointId(context, checked.id)
+                    val wasSuppressed = DependencySuppressionStore.clear(context, checked.id)
+                    if (!wasSuppressed) {
+                        recordTransitionAlert(target, checked, updatedAlerts)
+                    }
+                    updatedMap.values.filter { it.id != checked.id }.forEach { childChecked ->
+                        val oldChild = snapshotEndpoints.find { it.id == childChecked.id } ?: return@forEach
+                        val rootDown = if (childChecked.status == ServiceStatus.DOWN) {
+                            NodeDependencies.findRootDownParent(childChecked, byId)
+                        } else null
+                        if (rootDown == null) {
+                            val childWasSuppressed = DependencySuppressionStore.clear(context, childChecked.id)
+                            if (childChecked.status == ServiceStatus.DOWN && (childWasSuppressed || oldChild.status != ServiceStatus.DOWN)) {
+                                recordTransitionAlert(oldChild.copy(status = ServiceStatus.UP), childChecked, updatedAlerts)
+                            }
+                        }
+                    }
+                } else if (checked.status == ServiceStatus.DOWN) {
+                    val rootDown = NodeDependencies.findRootDownParent(checked, byId)
+                    if (rootDown != null) {
+                        DependencySuppressionStore.markSuppressed(context, checked.id)
+                        Notifier.cancelNodeNotifications(context, checked.id)
+                        val oldParent = snapshotEndpoints.find { it.id == rootDown.id }
+                        if (oldParent != null && oldParent.status != ServiceStatus.DOWN) {
+                            recordTransitionAlert(oldParent, rootDown, updatedAlerts)
+                        }
+                    } else {
+                        DependencySuppressionStore.clear(context, checked.id)
+                        recordTransitionAlert(target, checked, updatedAlerts)
+                    }
+                }
+            }
 
             val finalAlerts = updatedAlerts.take(50)
             alerts = finalAlerts
-            val newList = endpoints.map { if (it.id == id) checked else it }
             persistEndpoints(newList)
             withContext(Dispatchers.IO) {
                 storage.saveAlerts(finalAlerts)
@@ -466,6 +532,7 @@ fun PocketNocApp(storage: NocStorage) {
                             val loadedAlerts = storage.loadAlerts()
                             val loadedThresholds = storage.loadLatencyThresholds(context)
                             val loadedNet = safeNetInfo()
+                            EscalationManager.scheduleNextIfNeeded(context)
                             PocketNocWidgetProvider.updateAllWidgets(context)
                             listOf(refreshedProfiles, resolvedActiveId, hydrated, loadedAlerts, loadedThresholds, loadedNet)
                         }
@@ -839,17 +906,21 @@ LaunchedEffect(
 
         if (showAddDialog) {
             AddEndpointDialog(
+                availableParents = NodeDependencies.allowedParents(endpoints, null),
                 onDismiss = { showAddDialog = false },
-                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword ->
+                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword, parentEndpointId ->
+                    val newId = UUID.randomUUID().toString()
+                    val safeParent = if (parentEndpointId != null && !NodeDependencies.wouldCreateCycle(endpoints, newId, parentEndpointId)) parentEndpointId else null
                     val newEndpoint = Endpoint(
-                        id = UUID.randomUUID().toString(),
+                        id = newId,
                         name = name,
                         host = host,
                         port = port,
                         group = group,
                         checkType = checkType,
                         notes = notes,
-                        expectedKeyword = expectedKeyword
+                        expectedKeyword = expectedKeyword,
+                        parentEndpointId = safeParent
                     )
                     persistEndpoints(endpoints + newEndpoint)
                     showAddDialog = false
@@ -861,8 +932,10 @@ LaunchedEffect(
         if (activeEdit != null) {
             AddEndpointDialog(
                 initialEndpoint = activeEdit,
+                availableParents = NodeDependencies.allowedParents(endpoints, activeEdit.id),
                 onDismiss = { editingEndpointId = null },
-                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword ->
+                onConfirm = { name, host, port, group, checkType, notes, expectedKeyword, parentEndpointId ->
+                    val safeParent = if (parentEndpointId != null && !NodeDependencies.wouldCreateCycle(endpoints, activeEdit.id, parentEndpointId)) parentEndpointId else null
                     val updatedList = endpoints.map { ep ->
                         if (ep.id == activeEdit.id) {
                             ep.copy(
@@ -872,11 +945,10 @@ LaunchedEffect(
                                 group = group,
                                 checkType = checkType,
                                 notes = notes,
-                                expectedKeyword = expectedKeyword
+                                expectedKeyword = expectedKeyword,
+                                parentEndpointId = safeParent
                             )
-                        } else {
-                            ep
-                        }
+                        } else ep
                     }
                     persistEndpoints(updatedList)
                     editingEndpointId = null
@@ -1030,11 +1102,18 @@ LaunchedEffect(
                     }
                 }
             }
+            val detailById = endpoints.associateBy { it.id }
+            val detailParent = activeDetail.parentEndpointId?.let { detailById[it] }
+            val detailAffectedBy = if (!activeDetail.isPaused && activeDetail.status == ServiceStatus.DOWN) {
+                NodeDependencies.findRootDownParent(activeDetail, detailById)
+            } else null
             EndpointDetailDialog(
                 endpoint = activeDetail,
                 isChecking = isScanning,
                 thresholds = thresholds,
                 fullHistory = fullDetailHistory,
+                parentEndpoint = detailParent,
+                affectedByParent = detailAffectedBy,
                 onDismiss = { selectedEndpointId = null },
                 onCheckSingle = { runSingleCheck(activeDetail.id) },
                 onEdit = {
@@ -1060,7 +1139,12 @@ LaunchedEffect(
                 },
                 onDelete = {
                     Notifier.cancelNodeNotifications(context, activeDetail.id)
-                    persistEndpoints(endpoints.filterNot { it.id == activeDetail.id })
+                    DependencySuppressionStore.clear(context, activeDetail.id)
+                    persistEndpoints(
+                        endpoints
+                            .filterNot { it.id == activeDetail.id }
+                            .map { if (it.parentEndpointId == activeDetail.id) it.copy(parentEndpointId = null) else it }
+                    )
                     selectedEndpointId = null
                 }
             )
@@ -1218,7 +1302,7 @@ LaunchedEffect(
                             val merged = endpoints + imported
                             persistEndpoints(merged)
                         },
-                        onRestoreFullBackup = { restoredProfiles, restoredActiveId, restoredThresholds ->
+                        onRestoreFullBackup = { restoredProfiles, restoredActiveId, restoredThresholds, restoredEscalation ->
                             profiles = restoredProfiles
                             val nextActive = restoredProfiles.find { it.id == restoredActiveId }
                                 ?: restoredProfiles.first()
@@ -1229,6 +1313,22 @@ LaunchedEffect(
                             if (restoredThresholds != null) {
                                 thresholds = restoredThresholds
                             }
+                            val nextSettings = if (restoredEscalation != null) {
+                                val validUrl = if (
+                                    restoredEscalation.webhookUrl.isNotBlank() &&
+                                    WebhookUrlValidator.validate(restoredEscalation.webhookProvider, restoredEscalation.webhookUrl).isValid
+                                ) restoredEscalation.webhookUrl else settings.escalationWebhookUrl
+                                settings.copy(
+                                    escalationEnabled = restoredEscalation.enabled,
+                                    escalationDelayMinutes = restoredEscalation.delayMinutes.coerceIn(1, 1440),
+                                    escalationWebhookProvider = restoredEscalation.webhookProvider,
+                                    escalationWebhookUrl = validUrl,
+                                    escalationWebhookChatId = restoredEscalation.webhookChatId
+                                )
+                            } else null
+                            if (nextSettings != null) {
+                                settings = nextSettings
+                            }
                             scope.launch {
                                 val hydrated = withContext(Dispatchers.IO) {
                                     val h = hydrateHistory(nextActive.endpoints)
@@ -1236,6 +1336,9 @@ LaunchedEffect(
                                     storage.saveProfiles(context, restoredProfiles, nextActive.id)
                                     if (restoredThresholds != null) {
                                         storage.saveLatencyThresholds(context, restoredThresholds)
+                                    }
+                                    if (nextSettings != null) {
+                                        storage.saveSettings(nextSettings)
                                     }
                                     PocketNocWidgetProvider.updateAllWidgets(context)
                                     h
@@ -1872,12 +1975,17 @@ private fun MonitorTabContent(
                         )
                     }
                 } else {
+                    val endpointsById = endpoints.associateBy { it.id }
                     itemsIndexed(filtered, key = { _, ep -> ep.id }) { idx, ep ->
+                        val affectedByParentName = if (!ep.isPaused && ep.status == ServiceStatus.DOWN) {
+                            NodeDependencies.findRootDownParent(ep, endpointsById)?.name
+                        } else null
                         EndpointCard(
                             endpoint = ep,
                             thresholds = thresholds,
                             failureThreshold = failureThreshold,
                             animationIndex = idx,
+                            affectedByParentName = affectedByParentName,
                             onClick = { onEndpointClick(ep) },
                             onQuickCheck = { onQuickCheck(ep) },
                             onQuickTogglePause = { onQuickTogglePause(ep) },
@@ -1983,6 +2091,7 @@ private fun EndpointCard(
     thresholds: LatencyThresholds,
     failureThreshold: Int,
     animationIndex: Int,
+    affectedByParentName: String? = null,
     onClick: () -> Unit,
     onQuickCheck: () -> Unit,
     onQuickTogglePause: () -> Unit,
@@ -1993,6 +2102,7 @@ private fun EndpointCard(
             endpoint = endpoint,
             thresholds = thresholds,
             failureThreshold = failureThreshold,
+            affectedByParentName = affectedByParentName,
             onClick = onClick
         )
         return
@@ -2005,6 +2115,7 @@ private fun EndpointCard(
     val severity = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
     val statusColor = when {
         endpoint.isPaused -> NocColors.TextMuted
+        affectedByParentName != null -> NocColors.NeonAmber
         endpoint.status == ServiceStatus.CHECKING -> NocColors.NeonBlue
         endpoint.status == ServiceStatus.UNKNOWN -> NocColors.TextMuted
         endpoint.status == ServiceStatus.DOWN -> NocColors.NeonRed
@@ -2018,6 +2129,7 @@ private fun EndpointCard(
 
     val cardBg = when {
         endpoint.isPaused -> NocColors.SurfaceCard.copy(alpha = 0.72f)
+        affectedByParentName != null -> NocColors.AmberTintBg.copy(alpha = 0.58f)
         endpoint.status == ServiceStatus.DOWN -> NocColors.RedTintBg.copy(alpha = 0.72f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.CRITICAL -> NocColors.RedTintBg.copy(alpha = 0.52f)
         endpoint.status == ServiceStatus.UP && severity == HealthSeverity.WARNING -> NocColors.AmberTintBg.copy(alpha = 0.58f)
@@ -2095,7 +2207,7 @@ private fun EndpointCard(
         else -> stringResource(R.string.status_ready)
     }
 
-    val showCritPill = !endpoint.isPaused &&
+    val showCritPill = !endpoint.isPaused && affectedByParentName == null &&
         (endpoint.status == ServiceStatus.DOWN || (endpoint.status == ServiceStatus.UP && severity == HealthSeverity.CRITICAL))
 
     Box(
@@ -2169,7 +2281,7 @@ private fun EndpointCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (!endpoint.isPaused && endpoint.status == ServiceStatus.DOWN) {
+                            if (!endpoint.isPaused && endpoint.status == ServiceStatus.DOWN && affectedByParentName == null) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Box(
                                     modifier = Modifier
@@ -2268,7 +2380,17 @@ private fun EndpointCard(
                             }
                         }
 
-                        if (endpoint.notes.isNotBlank()) {
+                        if (affectedByParentName != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.dep_affected_by, affectedByParentName),
+                                color = NocColors.NeonAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (endpoint.notes.isNotBlank()) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = endpoint.notes,
@@ -2431,11 +2553,13 @@ private fun CompactEndpointRow(
     endpoint: Endpoint,
     thresholds: LatencyThresholds,
     failureThreshold: Int,
+    affectedByParentName: String? = null,
     onClick: () -> Unit
 ) {
     val sev = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
     val accent = when {
         endpoint.isPaused -> NocColors.TextMuted
+        affectedByParentName != null -> NocColors.NeonAmber
         endpoint.status == ServiceStatus.DOWN || sev == HealthSeverity.CRITICAL -> NocColors.NeonRed
         sev == HealthSeverity.WARNING -> NocColors.NeonAmber
         endpoint.status == ServiceStatus.UP -> NocColors.NeonMint
@@ -2502,6 +2626,16 @@ private fun CompactEndpointRow(
                                 )
                             }
                         }
+                    }
+                    if (affectedByParentName != null) {
+                        Text(
+                            text = stringResource(R.string.dep_affected_by, affectedByParentName),
+                            color = NocColors.NeonAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Text(
                         text = "${endpoint.host}:${endpoint.port} • ${endpoint.checkType.name}",

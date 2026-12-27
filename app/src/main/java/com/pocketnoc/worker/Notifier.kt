@@ -69,6 +69,7 @@ object AckStore {
             .putString(alertId, "$now|$resolvedOperator")
             .apply()
         resolvePendingByAlertId(appCtx, alertId)
+        EscalationManager.cancelByAlertId(appCtx, alertId)
     }
 
     fun getAllAckRecords(context: Context): Map<String, AckRecord> {
@@ -105,6 +106,7 @@ object AckStore {
         appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         appCtx.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         appCtx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        EscalationManager.clearAll(appCtx)
     }
 
     @Synchronized
@@ -153,6 +155,7 @@ object AckStore {
         val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         existing.filter { it.nodeKey == nodeKey }.forEach { nm?.cancel(it.notifId) }
         savePendingCritical(appCtx, existing.filterNot { it.nodeKey == nodeKey })
+        EscalationManager.cancelByEndpointId(appCtx, nodeKey)
     }
 
     @Synchronized
@@ -395,6 +398,7 @@ object Notifier {
             nm?.cancel("lat_$endpointId".hashCode())
         }
         AckStore.resolvePendingByNodeKey(appCtx, endpointId)
+        EscalationManager.cancelByEndpointId(appCtx, endpointId)
     }
 
     fun cancelNodesNotifications(context: Context, endpointIds: Collection<String>) {

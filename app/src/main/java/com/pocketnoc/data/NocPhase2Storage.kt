@@ -4,7 +4,11 @@ import android.content.Context
 import com.pocketnoc.model.CheckType
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.LatencyThresholds
+import com.pocketnoc.model.AppSettings
 import com.pocketnoc.model.NetworkProfile
+import com.pocketnoc.model.NodeDependencies
+import com.pocketnoc.model.WebhookProvider
+import com.pocketnoc.network.WebhookUrlValidator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -13,11 +17,20 @@ private const val PHASE2_PREFS_NAME = "pocket_noc_prefs"
 private const val KEY_WARN_MS = "latency_warn_ms_v1"
 private const val KEY_CRIT_MS = "latency_crit_ms_v1"
 
+data class EscalationBackupConfig(
+    val enabled: Boolean,
+    val delayMinutes: Int,
+    val webhookProvider: WebhookProvider,
+    val webhookUrl: String,
+    val webhookChatId: String
+)
+
 sealed class BackupImportResult {
     data class FullProfiles(
         val profiles: List<NetworkProfile>,
         val activeProfileId: String,
-        val thresholds: LatencyThresholds?
+        val thresholds: LatencyThresholds?,
+        val escalation: EscalationBackupConfig? = null
     ) : BackupImportResult()
 
     data class LegacyEndpoints(
@@ -45,8 +58,10 @@ fun NocStorage.saveLatencyThresholds(context: Context, thresholds: LatencyThresh
 fun NocStorage.exportFullBackupJson(
     profiles: List<NetworkProfile>,
     activeProfileId: String,
-    thresholds: LatencyThresholds
+    thresholds: LatencyThresholds,
+    settings: AppSettings? = null
 ): String {
+    val resolvedSettings = settings ?: loadSettings()
     val profilesArray = JSONArray()
     profiles.forEach { profile ->
         val epArray = JSONArray()
@@ -63,6 +78,7 @@ fun NocStorage.exportFullBackupJson(
                     put("isPaused", ep.isPaused)
                     put("isPinned", ep.isPinned)
                     put("expectedKeyword", ep.expectedKeyword)
+                    if (ep.parentEndpointId != null) put("parentEndpointId", ep.parentEndpointId)
                 }
             )
         }
@@ -76,13 +92,23 @@ fun NocStorage.exportFullBackupJson(
     }
 
     val root = JSONObject().apply {
-        put("schemaVersion", 3)
+        put("schemaVersion", 4)
         put("activeProfileId", activeProfileId)
         put(
             "thresholds",
             JSONObject().apply {
                 put("warningMs", thresholds.warningMs)
                 put("criticalMs", thresholds.criticalMs)
+            }
+        )
+        put(
+            "escalation",
+            JSONObject().apply {
+                put("enabled", resolvedSettings.escalationEnabled)
+                put("delayMinutes", resolvedSettings.escalationDelayMinutes.coerceIn(1, 1440))
+                put("webhookProvider", resolvedSettings.escalationWebhookProvider.name)
+                put("webhookUrl", resolvedSettings.escalationWebhookUrl)
+                put("webhookChatId", resolvedSettings.escalationWebhookChatId)
             }
         )
         put("profiles", profilesArray)
@@ -130,7 +156,8 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
                         notes = eObj.optString("notes", "").trim(),
                         isPaused = eObj.optBoolean("isPaused", false),
                         isPinned = eObj.optBoolean("isPinned", false),
-                        expectedKeyword = eObj.optString("expectedKeyword", "").trim()
+                        expectedKeyword = eObj.optString("expectedKeyword", "").trim(),
+                        parentEndpointId = if (eObj.has("parentEndpointId") && !eObj.isNull("parentEndpointId")) eObj.optString("parentEndpointId", "").trim().ifEmpty { null } else null
                     )
                 )
             }
@@ -139,7 +166,7 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
                 NetworkProfile(
                     id = pId,
                     name = pName,
-                    endpoints = eps
+                    endpoints = NodeDependencies.sanitizeDependencies(eps)
                 )
             )
         }
@@ -160,10 +187,31 @@ fun NocStorage.importFullBackupJson(rawJson: String): BackupImportResult? {
             LatencyThresholds(warningMs = warn, criticalMs = crit)
         }
 
+        val escObj = root.optJSONObject("escalation")
+        val parsedEscalation = escObj?.let { e ->
+            val prov = runCatching {
+                WebhookProvider.valueOf(e.optString("webhookProvider", "DISCORD"))
+            }.getOrDefault(WebhookProvider.DISCORD)
+            val rawUrl = e.optString("webhookUrl", "").trim()
+            val safeUrl = if (rawUrl.isNotEmpty() && WebhookUrlValidator.validate(prov, rawUrl).isValid) {
+                rawUrl
+            } else {
+                ""
+            }
+            EscalationBackupConfig(
+                enabled = e.optBoolean("enabled", false),
+                delayMinutes = e.optInt("delayMinutes", 10).coerceIn(1, 1440),
+                webhookProvider = prov,
+                webhookUrl = safeUrl,
+                webhookChatId = e.optString("webhookChatId", "").trim()
+            )
+        }
+
         BackupImportResult.FullProfiles(
             profiles = parsedProfiles,
             activeProfileId = resolvedActive,
-            thresholds = parsedThresholds
+            thresholds = parsedThresholds,
+            escalation = parsedEscalation
         )
     }.getOrNull()
 }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Pause
@@ -74,6 +75,8 @@ fun EndpointDetailDialog(
     isChecking: Boolean,
     thresholds: LatencyThresholds = LatencyThresholds(),
     fullHistory: List<CheckRecord> = endpoint.history,
+    parentEndpoint: Endpoint? = null,
+    affectedByParent: Endpoint? = null,
     onDismiss: () -> Unit,
     onCheckSingle: () -> Unit,
     onEdit: () -> Unit,
@@ -120,6 +123,7 @@ fun EndpointDetailDialog(
     val severity = evaluateSeverity(endpoint.status, endpoint.latencyMs, thresholds)
     val statusColor = when {
         endpoint.isPaused -> NocColors.NeonAmber
+        affectedByParent != null -> NocColors.NeonAmber
         endpoint.status == ServiceStatus.CHECKING -> NocColors.NeonBlue
         endpoint.status == ServiceStatus.UNKNOWN -> NocColors.TextMuted
         endpoint.status == ServiceStatus.DOWN -> NocColors.NeonRed
@@ -133,6 +137,7 @@ fun EndpointDetailDialog(
 
     val statusHeaderText = when {
         endpoint.isPaused -> stringResource(R.string.status_paused)
+        affectedByParent != null -> stringResource(R.string.dep_affected_by, affectedByParent.name)
         endpoint.status == ServiceStatus.UP -> stringResource(R.string.status_active)
         endpoint.status == ServiceStatus.DOWN -> stringResource(R.string.badge_offline)
         endpoint.status == ServiceStatus.CHECKING -> stringResource(R.string.action_testing)
@@ -334,6 +339,41 @@ fun EndpointDetailDialog(
                     )
                 }
             )
+
+            if (affectedByParent != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NocColors.AmberTintBg.copy(alpha = 0.75f),
+                    border = BorderStroke(1.dp, NocColors.NeonAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Link, null, tint = NocColors.NeonAmber, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.dep_affected_by_banner, affectedByParent.name),
+                            color = NocColors.NeonAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            } else if (parentEndpoint != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NocColors.SurfaceCard,
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Link, null, tint = NocColors.NeonPurpleLight, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.dep_depends_on_value, parentEndpoint.name), color = NocColors.TextSecondary, fontSize = 11.sp)
+                    }
+                }
+            }
 
             if (endpoint.isPaused) {
                 Spacer(modifier = Modifier.height(10.dp))

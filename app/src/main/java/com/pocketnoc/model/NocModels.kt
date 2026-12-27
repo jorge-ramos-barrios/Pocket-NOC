@@ -33,7 +33,8 @@ data class Endpoint(
     val expectedKeyword: String = "",
     val sslDaysRemaining: Long? = null,
     val keywordMatched: Boolean? = null,
-    val consecutiveFailures: Int = 0
+    val consecutiveFailures: Int = 0,
+    val parentEndpointId: String? = null
 )
 
 data class AlertEvent(
@@ -64,7 +65,12 @@ data class AppSettings(
     val failureThreshold: Int = 1,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val compactModeEnabled: Boolean = false,
-    val operatorName: String = ""
+    val operatorName: String = "",
+    val escalationEnabled: Boolean = false,
+    val escalationDelayMinutes: Int = 10,
+    val escalationWebhookProvider: WebhookProvider = WebhookProvider.DISCORD,
+    val escalationWebhookUrl: String = "",
+    val escalationWebhookChatId: String = ""
 )
 
 data class LocalNetworkInfo(

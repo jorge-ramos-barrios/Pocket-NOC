@@ -14,11 +14,13 @@ import com.pocketnoc.data.loadLatencyThresholds
 import com.pocketnoc.data.saveProfiles
 import com.pocketnoc.model.AlertEvent
 import com.pocketnoc.model.AppSettings
+import com.pocketnoc.model.DependencySuppressionStore
 import com.pocketnoc.model.Endpoint
 import com.pocketnoc.model.HealthSeverity
 import com.pocketnoc.model.LatencySample
 import com.pocketnoc.model.LatencyThresholds
 import com.pocketnoc.model.NetworkProfile
+import com.pocketnoc.model.NodeDependencies
 import com.pocketnoc.model.ServiceStatus
 import com.pocketnoc.model.evaluateSeverity
 import com.pocketnoc.network.ConnectivityGuard
@@ -96,6 +98,7 @@ object MonitorEngine {
 
         if (activeNodeIds.isEmpty()) {
             Notifier.remindPendingCriticalAlerts(appCtx)
+            EscalationManager.processDueEscalations(appCtx)
             WebhookQueue.flushQueue(appCtx)
             return@withLock
         }
@@ -106,7 +109,6 @@ object MonitorEngine {
         val timeFmt = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
         val conn = ConnectivityGuard.inspect(appCtx)
 
-        // 1) Dispositivo sin ninguna red: no marcar nodos como DOWN -> "Sin verificar" + 1 alerta local
         if (!conn.hasAnyNetwork) {
             val unverifiedProfiles = profiles.map { profile ->
                 val hydrated = storage.hydrateEndpointsHistory(appCtx, profile.endpoints)
@@ -149,7 +151,6 @@ object MonitorEngine {
             return@withLock
         }
 
-        // 2) Hay red: si Android reporta sin internet o sin validar, confirmar con 2 destinos de referencia
         val wasInOutage = ConnectivityOutageStore.isOutageActive(appCtx)
         var internetConfirmed: Boolean? = if (!conn.hasInternetCapability || !conn.isValidated) {
             ConnectivityGuard.confirmInternetAccess()
@@ -159,40 +160,94 @@ object MonitorEngine {
 
         val limit = Semaphore(6)
         val effectiveFailureThreshold = if (wasInOutage) 1 else settings.failureThreshold
+        val suppressedBefore = DependencySuppressionStore.getAll(appCtx)
 
         val evaluations = profiles.map { profile ->
             val before = storage.hydrateEndpointsHistory(appCtx, profile.endpoints)
+            val beforeById = before.associateBy { it.id }
             val localFlags = before.map { ep ->
                 conn.hasLocalTransport && ConnectivityGuard.isLocalTarget(ep.host)
             }
-            val after = coroutineScope {
-                before.mapIndexed { idx, ep ->
-                    async {
-                        if (ep.isPaused) {
-                            ep
-                        } else if (internetConfirmed == false && !localFlags[idx]) {
-                            ep.copy(
-                                status = ServiceStatus.UNKNOWN,
-                                latencyMs = null,
-                                httpCode = null
-                            )
-                        } else {
-                            limit.withPermit {
-                                NetworkMonitor.checkEndpoint(
-                                    endpoint = ep,
-                                    timeoutMs = settings.timeoutMs,
-                                    retriesOnFailure = 1,
-                                    failureThreshold = effectiveFailureThreshold
+            val localById = before.mapIndexed { idx, ep -> ep.id to localFlags[idx] }.toMap()
+            val checkedById = mutableMapOf<String, Endpoint>()
+
+            // Evaluar por niveles topológicos: padres primero, luego hijos
+            val levels = NodeDependencies.topologicalLevels(before)
+            for (level in levels) {
+                val levelResults = coroutineScope {
+                    level.map { ep ->
+                        async {
+                            val isLocal = localById[ep.id] == true
+                            val result = if (ep.isPaused) {
+                                ep
+                            } else if (internetConfirmed == false && !isLocal) {
+                                ep.copy(
+                                    status = ServiceStatus.UNKNOWN,
+                                    latencyMs = null,
+                                    httpCode = null
                                 )
+                            } else {
+                                limit.withPermit {
+                                    NetworkMonitor.checkEndpoint(
+                                        endpoint = ep,
+                                        timeoutMs = settings.timeoutMs,
+                                        retriesOnFailure = 1,
+                                        failureThreshold = effectiveFailureThreshold
+                                    )
+                                }
                             }
+                            ep.id to result
+                        }
+                    }.awaitAll()
+                }
+                levelResults.forEach { (id, ep) -> checkedById[id] = ep }
+            }
+
+            // Antes de alertar por un hijo caído, verificar activamente a su padre si no está marcado DOWN
+            val parentsToVerify = mutableSetOf<String>()
+            checkedById.values.forEach { ep ->
+                if (!ep.isPaused && ep.status == ServiceStatus.DOWN && !ep.parentEndpointId.isNullOrBlank()) {
+                    val oldEp = beforeById[ep.id]
+                    val wouldAlert = (oldEp != null && oldEp.status != ServiceStatus.DOWN) || (ep.id in suppressedBefore)
+                    if (wouldAlert) {
+                        var cursorId: String? = ep.parentEndpointId
+                        val visited = mutableSetOf(ep.id)
+                        while (cursorId != null && visited.add(cursorId)) {
+                            val parentEp = checkedById[cursorId] ?: break
+                            if (!parentEp.isPaused && parentEp.status != ServiceStatus.DOWN) {
+                                parentsToVerify.add(parentEp.id)
+                            }
+                            cursorId = parentEp.parentEndpointId
                         }
                     }
-                }.awaitAll()
+                }
             }
+            if (parentsToVerify.isNotEmpty()) {
+                val verifiedParents = coroutineScope {
+                    parentsToVerify.map { parentId ->
+                        async {
+                            val current = checkedById[parentId] ?: return@async null
+                            val isLocal = localById[parentId] == true
+                            if (internetConfirmed == false && !isLocal) return@async null
+                            val verified = limit.withPermit {
+                                NetworkMonitor.checkEndpoint(
+                                    endpoint = current,
+                                    timeoutMs = settings.timeoutMs,
+                                    retriesOnFailure = 1,
+                                    failureThreshold = 1
+                                )
+                            }
+                            parentId to verified
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                verifiedParents.forEach { (id, ep) -> checkedById[id] = ep }
+            }
+
+            val after = before.map { ep -> checkedById[ep.id] ?: ep }
             ProfileEvaluation(profile, before, after, localFlags)
         }
 
-        // 3) Si varios nodos públicos (o todos) fallaron a la vez, confirmar con 2 destinos de referencia antes de alertar
         var totalActivePublic = 0
         var downPublicCount = 0
         evaluations.forEach { ev ->
@@ -303,11 +358,25 @@ object MonitorEngine {
         }
 
         val sampleDao = NocDb.get(appCtx).samples()
+        val suppressedIds = DependencySuppressionStore.getAll(appCtx).toMutableSet()
 
         val updatedProfiles = finalEvaluations.map { ev ->
+            val afterById = ev.after.associateBy { it.id }
+            val affectedCounts = NodeDependencies.affectedDownCountByParent(ev.after)
+
             ev.before.zip(ev.after).forEachIndexed { idx, (old, new) ->
-                if (new.isPaused) return@forEachIndexed
+                if (new.isPaused) {
+                    suppressedIds.remove(new.id)
+                    EscalationManager.cancelByEndpointId(appCtx, new.id)
+                    return@forEachIndexed
+                }
                 if (noInternetDetected && !ev.localFlags[idx]) return@forEachIndexed
+
+                val rootDownParent = if (new.status == ServiceStatus.DOWN) {
+                    NodeDependencies.findRootDownParent(new, afterById)
+                } else {
+                    null
+                }
 
                 recordAndAlertEndpoint(
                     appCtx = appCtx,
@@ -320,11 +389,16 @@ object MonitorEngine {
                     old = old,
                     new = new,
                     alerts = alerts,
-                    timeFmt = timeFmt
+                    timeFmt = timeFmt,
+                    suppressedByParent = rootDownParent != null,
+                    affectedChildrenCount = affectedCounts[new.id] ?: 0,
+                    suppressedIds = suppressedIds
                 )
             }
             ev.profile.copy(endpoints = ev.after)
         }
+
+        DependencySuppressionStore.setAll(appCtx, suppressedIds)
 
         runCatching {
             sampleDao.purge(System.currentTimeMillis() - RETENTION_MS)
@@ -332,6 +406,7 @@ object MonitorEngine {
 
         persistCycleState(storage, appCtx, updatedProfiles, activeId, alerts)
         Notifier.remindPendingCriticalAlerts(appCtx)
+        EscalationManager.processDueEscalations(appCtx)
         if (!noInternetDetected) {
             WebhookQueue.flushQueue(appCtx)
         }
@@ -349,7 +424,10 @@ object MonitorEngine {
         old: Endpoint,
         new: Endpoint,
         alerts: MutableList<AlertEvent>,
-        timeFmt: SimpleDateFormat
+        timeFmt: SimpleDateFormat,
+        suppressedByParent: Boolean,
+        affectedChildrenCount: Int,
+        suppressedIds: MutableSet<String>
     ) {
         val nowMs = System.currentTimeMillis()
         runCatching {
@@ -377,15 +455,25 @@ object MonitorEngine {
 
         if (new.status == ServiceStatus.UP) {
             AckStore.resolvePendingByNodeKey(appCtx, new.id)
+            EscalationManager.cancelByEndpointId(appCtx, new.id)
         }
 
+        if (suppressedByParent) {
+            suppressedIds.add(new.id)
+            Notifier.cancelNodeNotifications(appCtx, new.id)
+            EscalationManager.cancelByEndpointId(appCtx, new.id)
+            return
+        }
+
+        val wasSuppressed = suppressedIds.remove(new.id)
         val node = "[$profileName] ${new.name}"
         val target = "${new.host}:${new.port}"
-        val down = old.status != ServiceStatus.DOWN && new.status == ServiceStatus.DOWN
-        val up = old.status == ServiceStatus.DOWN && new.status == ServiceStatus.UP
+        val down = (old.status != ServiceStatus.DOWN && new.status == ServiceStatus.DOWN) ||
+            (wasSuppressed && new.status == ServiceStatus.DOWN)
+        val up = old.status == ServiceStatus.DOWN && new.status == ServiceStatus.UP && !wasSuppressed
 
         if (down || up) {
-            val msg = when {
+            val baseMsg = when {
                 up -> ctx.getString(R.string.alert_recovered, new.latencyMs ?: 0L)
                 new.keywordMatched == false && new.expectedKeyword.isNotBlank() ->
                     ctx.getString(R.string.alert_down_keyword, new.expectedKeyword)
@@ -393,6 +481,16 @@ object MonitorEngine {
                     ctx.getString(R.string.alert_down_http, new.httpCode)
                 else ->
                     ctx.getString(R.string.alert_down_timeout)
+            }
+            val msg = if (down && affectedChildrenCount > 0) {
+                val affectedLabel = if (affectedChildrenCount == 1) {
+                    ctx.getString(R.string.dep_affected_nodes_single)
+                } else {
+                    ctx.getString(R.string.dep_affected_nodes_count, affectedChildrenCount)
+                }
+                "$baseMsg • $affectedLabel"
+            } else {
+                baseMsg
             }
             val event = AlertEvent(
                 id = UUID.randomUUID().toString(),
@@ -432,8 +530,16 @@ object MonitorEngine {
                     isPinned = new.isPinned,
                     notifiedAtMs = if (shown) nowMs else 0L
                 )
+                EscalationManager.scheduleForCriticalAlert(
+                    context = appCtx,
+                    settings = settings,
+                    alert = event,
+                    endpointId = new.id,
+                    nowMs = nowMs
+                )
             } else {
                 AckStore.resolvePendingByNodeKey(appCtx, new.id)
+                EscalationManager.cancelByEndpointId(appCtx, new.id)
                 Notifier.show(
                     context = appCtx,
                     id = notifId,

@@ -50,6 +50,7 @@ class NocStorage(context: Context) {
                 if (ep.sslDaysRemaining != null) put("sslDaysRemaining", ep.sslDaysRemaining)
                 if (ep.keywordMatched != null) put("keywordMatched", ep.keywordMatched)
                 put("consecutiveFailures", ep.consecutiveFailures)
+                if (ep.parentEndpointId != null) put("parentEndpointId", ep.parentEndpointId)
             }
             jsonArray.put(obj)
         }
@@ -103,7 +104,8 @@ class NocStorage(context: Context) {
                         expectedKeyword = obj.optString("expectedKeyword", ""),
                         sslDaysRemaining = if (obj.has("sslDaysRemaining") && !obj.isNull("sslDaysRemaining")) obj.getLong("sslDaysRemaining") else null,
                         keywordMatched = if (obj.has("keywordMatched") && !obj.isNull("keywordMatched")) obj.getBoolean("keywordMatched") else null,
-                        consecutiveFailures = obj.optInt("consecutiveFailures", 0)
+                        consecutiveFailures = obj.optInt("consecutiveFailures", 0),
+                        parentEndpointId = if (obj.has("parentEndpointId") && !obj.isNull("parentEndpointId")) obj.optString("parentEndpointId", "").trim().ifEmpty { null } else null
                     )
                 )
             }
@@ -175,6 +177,16 @@ class NocStorage(context: Context) {
             put("themeMode", settings.themeMode.name)
             put("compactModeEnabled", settings.compactModeEnabled)
             put("operatorName", settings.operatorName)
+            put("escalationEnabled", settings.escalationEnabled)
+            put("escalationDelayMinutes", settings.escalationDelayMinutes.coerceIn(1, 1440))
+            put("escalationWebhookProvider", settings.escalationWebhookProvider.name)
+            val safeEscUrl = when {
+                settings.escalationWebhookUrl.isBlank() -> ""
+                WebhookUrlValidator.validate(settings.escalationWebhookProvider, settings.escalationWebhookUrl).isValid -> settings.escalationWebhookUrl.trim()
+                else -> loadSettings().escalationWebhookUrl
+            }
+            put("escalationWebhookUrl", SecretStore.encrypt(safeEscUrl))
+            put("escalationWebhookChatId", settings.escalationWebhookChatId)
         }
         prefs.edit().putString("settings_json", obj.toString()).apply()
     }
@@ -206,7 +218,14 @@ class NocStorage(context: Context) {
                     ThemeMode.valueOf(obj.optString("themeMode", "DARK"))
                 }.getOrDefault(ThemeMode.DARK),
                 compactModeEnabled = obj.optBoolean("compactModeEnabled", false),
-                operatorName = obj.optString("operatorName", "")
+                operatorName = obj.optString("operatorName", ""),
+                escalationEnabled = obj.optBoolean("escalationEnabled", false),
+                escalationDelayMinutes = obj.optInt("escalationDelayMinutes", 10).coerceIn(1, 1440),
+                escalationWebhookProvider = runCatching {
+                    WebhookProvider.valueOf(obj.optString("escalationWebhookProvider", "DISCORD"))
+                }.getOrDefault(WebhookProvider.DISCORD),
+                escalationWebhookUrl = SecretStore.decrypt(obj.optString("escalationWebhookUrl", "")),
+                escalationWebhookChatId = obj.optString("escalationWebhookChatId", "")
             )
         }.getOrDefault(AppSettings())
     }
@@ -223,7 +242,9 @@ class NocStorage(context: Context) {
                 put("notes", ep.notes)
                 put("isPaused", ep.isPaused)
                 put("isPinned", ep.isPinned)
+                put("id", ep.id)
                 put("expectedKeyword", ep.expectedKeyword)
+                if (ep.parentEndpointId != null) put("parentEndpointId", ep.parentEndpointId)
             }
             jsonArray.put(obj)
         }
@@ -238,7 +259,7 @@ class NocStorage(context: Context) {
                 val obj = jsonArray.getJSONObject(i)
                 list.add(
                     Endpoint(
-                        id = UUID.randomUUID().toString(),
+                        id = obj.optString("id", "").trim().ifEmpty { UUID.randomUUID().toString() },
                         name = obj.getString("name").trim(),
                         host = obj.getString("host").trim(),
                         port = obj.getInt("port"),
@@ -249,7 +270,8 @@ class NocStorage(context: Context) {
                         notes = obj.optString("notes", "").trim(),
                         isPaused = obj.optBoolean("isPaused", false),
                         isPinned = obj.optBoolean("isPinned", false),
-                        expectedKeyword = obj.optString("expectedKeyword", "").trim()
+                        expectedKeyword = obj.optString("expectedKeyword", "").trim(),
+                        parentEndpointId = if (obj.has("parentEndpointId") && !obj.isNull("parentEndpointId")) obj.optString("parentEndpointId", "").trim().ifEmpty { null } else null
                     )
                 )
             }

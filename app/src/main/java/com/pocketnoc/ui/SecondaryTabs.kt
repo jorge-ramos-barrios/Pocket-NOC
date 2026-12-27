@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pocketnoc.R
 import com.pocketnoc.data.BackupImportResult
+import com.pocketnoc.data.EscalationBackupConfig
 import com.pocketnoc.data.NocStorage
 import com.pocketnoc.data.ReportExporter
 import com.pocketnoc.data.BackupCrypto
@@ -574,7 +575,7 @@ fun SettingsTab(
     onUpdateSettings: (AppSettings) -> Unit,
     onUpdateThresholds: (LatencyThresholds) -> Unit,
     onImportEndpoints: (List<Endpoint>) -> Unit,
-    onRestoreFullBackup: (List<NetworkProfile>, String, LatencyThresholds?) -> Unit
+    onRestoreFullBackup: (List<NetworkProfile>, String, LatencyThresholds?, EscalationBackupConfig?) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -614,7 +615,7 @@ fun SettingsTab(
         }
         return when (val result = storage.importFullBackupJson(clean)) {
             is BackupImportResult.FullProfiles -> {
-                onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds)
+                onRestoreFullBackup(result.profiles, result.activeProfileId, result.thresholds, result.escalation)
                 val totalNodes = result.profiles.sumOf { it.endpoints.size }
                 statusMessage = context.getString(
                     R.string.import_profiles_success,
@@ -1440,6 +1441,12 @@ fun SettingsTab(
             }
         }
 
+        EscalationSettingsCard(
+            settings = settings,
+            cardBorder = cardBorder,
+            onUpdateSettings = onUpdateSettings
+        )
+
         WebhookQueueSection(refreshKey = webhookFeedback)
 
         Surface(
@@ -1654,7 +1661,7 @@ fun SettingsTab(
                     OutlinedButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
+                            val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds, settings)
                             clipboard.setText(AnnotatedString(json))
                             statusMessage = context.getString(R.string.settings_json_copied)
                         },
@@ -1697,7 +1704,7 @@ fun SettingsTab(
                 OutlinedButton(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
+                        val json = storage.exportFullBackupJson(profiles, activeProfileId, thresholds, settings)
                         val shared = ReportExporter.shareJsonFile(
                             context = context,
                             jsonContent = json,
@@ -1956,7 +1963,7 @@ fun SettingsTab(
             onDismiss = { showEncryptExportDialog = false },
             onConfirm = { password ->
                 showEncryptExportDialog = false
-                val plainJson = storage.exportFullBackupJson(profiles, activeProfileId, thresholds)
+                val plainJson = storage.exportFullBackupJson(profiles, activeProfileId, thresholds, settings)
                 scope.launch {
                     val encrypted = withContext(Dispatchers.Default) {
                         BackupCrypto.encrypt(plainJson, password)

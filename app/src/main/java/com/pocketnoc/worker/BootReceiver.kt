@@ -29,6 +29,7 @@ class BootReceiver : BroadcastReceiver() {
             }
         }
 
+        EscalationManager.scheduleNextIfNeeded(appCtx)
         WebhookQueue.scheduleRetryIfPending(appCtx)
     }
 }

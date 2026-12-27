@@ -581,4 +581,20 @@
     <string name="webhook_err_discord">Discord only allows https://discord.com/api/webhooks/{id}/{token} (or discordapp.com).</string>
     <string name="webhook_err_slack">Slack only allows https://hooks.slack.com/services/...</string>
     <string name="webhook_err_telegram">Telegram requires a bot token or https://api.telegram.org/bot...</string>
+    <string name="dep_field_label">Depends on</string>
+    <string name="dep_none">None</string>
+    <string name="dep_affected_by">Affected by %1$s</string>
+    <string name="dep_affected_by_banner">Affected by %1$s — alerts suppressed while parent is down</string>
+    <string name="dep_depends_on_value">Depends on: %1$s</string>
+    <string name="dep_affected_nodes_count">%1$d affected nodes</string>
+    <string name="dep_affected_nodes_single">1 affected node</string>
+    <string name="escalation_title">Unacked alert escalation</string>
+    <string name="escalation_subtitle">Send a single alert to a secondary webhook if a critical outage stays unacknowledged.</string>
+    <string name="escalation_delay_label">Wait time (minutes)</string>
+    <string name="escalation_webhook_label">Secondary webhook URL</string>
+    <string name="escalation_save_url">Save escalation webhook</string>
+    <string name="escalation_saved_url">Escalation webhook saved</string>
+    <string name="escalation_test_title">Pocket NOC — Escalation test</string>
+    <string name="escalation_test_body">Secondary escalation webhook is configured correctly.</string>
+    <string name="escalation_webhook_message">Escalated (no ACK after %1$d min) • %2$s</string>
 </resources>

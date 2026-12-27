@@ -581,4 +581,20 @@
     <string name="webhook_err_discord">Discord solo permite https://discord.com/api/webhooks/{id}/{token} (o discordapp.com).</string>
     <string name="webhook_err_slack">Slack solo permite https://hooks.slack.com/services/...</string>
     <string name="webhook_err_telegram">Telegram requiere un token de bot o https://api.telegram.org/bot...</string>
+    <string name="dep_field_label">Depende de</string>
+    <string name="dep_none">Ninguno</string>
+    <string name="dep_affected_by">Afectado por %1$s</string>
+    <string name="dep_affected_by_banner">Afectado por %1$s — alertas suprimidas mientras el padre siga caído</string>
+    <string name="dep_depends_on_value">Depende de: %1$s</string>
+    <string name="dep_affected_nodes_count">%1$d nodos afectados</string>
+    <string name="dep_affected_nodes_single">1 nodo afectado</string>
+    <string name="escalation_title">Escalamiento sin ACK</string>
+    <string name="escalation_subtitle">Envía un único aviso a un segundo webhook si una caída crítica sigue sin ACK.</string>
+    <string name="escalation_delay_label">Tiempo de espera (minutos)</string>
+    <string name="escalation_webhook_label">URL del segundo webhook</string>
+    <string name="escalation_save_url">Guardar webhook de escalamiento</string>
+    <string name="escalation_saved_url">Webhook de escalamiento guardado</string>
+    <string name="escalation_test_title">Pocket NOC — Prueba de escalamiento</string>
+    <string name="escalation_test_body">El segundo webhook de escalamiento funciona correctamente.</string>
+    <string name="escalation_webhook_message">Escalado (sin ACK tras %1$d min) • %2$s</string>
 </resources>

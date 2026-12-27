@@ -7,10 +7,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -30,8 +36,9 @@ import com.pocketnoc.model.Endpoint
 @Composable
 fun AddEndpointDialog(
     initialEndpoint: Endpoint? = null,
+    availableParents: List<Endpoint> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType, notes: String, expectedKeyword: String) -> Unit
+    onConfirm: (name: String, host: String, port: Int, group: String, checkType: CheckType, notes: String, expectedKeyword: String, parentEndpointId: String?) -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -44,6 +51,11 @@ fun AddEndpointDialog(
     var checkType by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.checkType ?: CheckType.TCP) }
     var notes by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.notes ?: "") }
     var expectedKeyword by remember(initialEndpoint?.id) { mutableStateOf(initialEndpoint?.expectedKeyword ?: "") }
+    var selectedParentId by remember(initialEndpoint?.id) {
+        val initId = initialEndpoint?.parentEndpointId
+        mutableStateOf(if (initId != null && availableParents.any { it.id == initId }) initId else null)
+    }
+    var parentMenuExpanded by remember { mutableStateOf(false) }
 
     val isValid = name.isNotBlank() &&
         host.isNotBlank() &&
@@ -254,6 +266,66 @@ fun AddEndpointDialog(
                 )
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val selectedParent = availableParents.find { it.id == selectedParentId }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NocColors.BgDark.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, NocColors.BorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { parentMenuExpanded = true }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Outlined.Link, null, tint = NocColors.NeonPurpleLight, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.dep_field_label), color = NocColors.TextSecondary, fontSize = 11.sp)
+                                Text(
+                                    text = selectedParent?.let { "${it.name} (${it.host}:${it.port})" } ?: stringResource(R.string.dep_none),
+                                    color = NocColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = parentMenuExpanded,
+                    onDismissRequest = { parentMenuExpanded = false },
+                    modifier = Modifier.background(NocColors.SurfaceElevated)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.dep_none), color = NocColors.TextSecondary) },
+                        onClick = { selectedParentId = null; parentMenuExpanded = false }
+                    )
+                    availableParents.forEach { candidate ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "${candidate.name} (${candidate.host}:${candidate.port})",
+                                    color = if (candidate.id == selectedParentId) NocColors.NeonPurpleLight else NocColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            onClick = { selectedParentId = candidate.id; parentMenuExpanded = false }
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(20.dp))
 
             Row(
@@ -274,7 +346,7 @@ fun AddEndpointDialog(
                         val port = if (checkType == CheckType.ICMP) 0 else (portText.toIntOrNull() ?: 443)
                         val cleanGroup = group.trim().ifEmpty { "General" }
                         val cleanKeyword = if (checkType == CheckType.HTTP || checkType == CheckType.HTTPS) expectedKeyword.trim() else ""
-                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim(), cleanKeyword)
+                        onConfirm(name.trim(), host.trim(), port, cleanGroup, checkType, notes.trim(), cleanKeyword, selectedParentId)
                     },
                     enabled = isValid,
                     colors = ButtonDefaults.buttonColors(
